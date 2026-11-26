@@ -70,6 +70,22 @@ jobs:
       - run: npm run test:integration
         env:
           DATABASE_URL: postgresql://hlog_app:hlog_ci_password@127.0.0.1:5432/hlog_ci
+      - name: Verify database roles on the disposable PostgreSQL service
+        env:
+          PGHOST: 127.0.0.1
+          PGUSER: hlog_app
+          PGPASSWORD: hlog_ci_password
+          PGDATABASE: hlog_projection_b0_ci
+          HLOG_MIGRATOR_TEST_URL: postgresql://hlog_migrator:migrator_ci@127.0.0.1/hlog_projection_b0_ci
+          HLOG_RUNTIME_TEST_URL: postgresql://hlog_runtime:runtime_ci@127.0.0.1/hlog_projection_b0_ci
+        run: |
+          createdb "$PGDATABASE"
+          psql -X -v ON_ERROR_STOP=1 -c "COMMENT ON DATABASE hlog_projection_b0_ci IS 'hlog-public-read-local-v1'"
+          psql -X -v ON_ERROR_STOP=1 -f deploy/database/bootstrap.sql
+          psql -X -v ON_ERROR_STOP=1 -c "ALTER ROLE hlog_migrator LOGIN PASSWORD 'migrator_ci'; ALTER ROLE hlog_runtime LOGIN PASSWORD 'runtime_ci'"
+          DATABASE_URL="$HLOG_MIGRATOR_TEST_URL" npm run db:migrate
+          psql -X -v ON_ERROR_STOP=1 "$HLOG_MIGRATOR_TEST_URL" -f deploy/database/runtime-grants.sql
+          node --no-warnings --experimental-strip-types --test scripts/runtime-database-grants.integration.test.mjs
       - run: npm run typecheck
       - run: npm run lint
       - name: Add synthetic files for the standalone trace check

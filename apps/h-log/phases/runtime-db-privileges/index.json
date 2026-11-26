@@ -5,7 +5,8 @@
     {
       "step": 0,
       "name": "define-runtime-database-grants",
-      "status": "pending"
+      "status": "completed",
+      "summary": "2026-11-27 격리 PG16에서 초기화·migration·runtime 권한을 분리했다. runtime의 관리 권한·소유권·DDL·권한 재부여를 차단하고 공개 조회, 관리자 영수증, 워커, freshness를 검증했다. migrator 초기 설치·015→016 업그레이드·projection 재생성, 신규 객체와 모니터링 권한도 확인했다. 현재 Compose 계정 전환과 복원 후 소유권·ACL 적용은 B1에 남아 있다."
     },
     {
       "step": 1,

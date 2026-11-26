@@ -311,7 +311,7 @@
     {
       "dir": "runtime-db-privileges",
       "status": "pending",
-      "summary": "2026-11-19 애플리케이션 DB 권한 개선 계획. 2개 로컬 검증 단계가 대기 중이다."
+      "summary": "2026-11-27 B0 완료. 격리 PG16에서 웹·워커용 runtime과 테이블 소유자 migrator를 분리하고 허용·거부 동작을 검증했다. 다음 단계는 B1 서비스별 접속 정보 연결과 기존 데이터 전환 검증이다."
     },
     {
       "dir": "ingress-request-efficiency",
