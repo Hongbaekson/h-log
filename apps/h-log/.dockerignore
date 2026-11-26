@@ -9,6 +9,7 @@ build
 .env.*
 deploy/env.production
 deploy/postgres.env.production
+deploy/migrator.env.production
 compose.override.yaml
 
 **/backups/

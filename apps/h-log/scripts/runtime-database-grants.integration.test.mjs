@@ -1,9 +1,17 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { execFile } from "node:child_process";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { promisify } from "node:util";
 import test from "node:test";
 import pg from "pg";
 import { changeAutomationPolicy } from "../lib/blog-automation-policy.ts";
-import { createPublishJobIdempotencyKey } from "../lib/blog-content-model.ts";
+import { createDraftRequestRepository, prepareDraftInput, runDraftRequestOnce } from "../lib/blog-draft-requests.ts";
+import { createHermesArticleGenerator } from "../lib/blog-hermes-article-provider.ts";
+import { createBlogEditorialRepository } from "../lib/blog-editorial-actions.ts";
+import { createPublishJobIdempotencyKey, requiredPublishJobTypes } from "../lib/blog-content-model.ts";
 import { runPersistentWorkerOnce } from "../lib/blog-persistent-worker.ts";
 import { createPostgresBlogRepository } from "../lib/blog-postgres-repository.ts";
 import { readPublicBlogList } from "../lib/public-blog-list.ts";
@@ -106,4 +114,79 @@ test("new migrator objects stay private and the migrator can rebuild the project
   }
   const rebuilt = await runLocalProjection(pool, { command: "rebuild", kind: "all", confirmOwnedLocal: true });
   assert.equal(rebuilt.status, "active");
+});
+
+test("the parent saves, publishes and retracts a draft while Hermes receives only its own environment", async t => {
+  const pool = await fixturePool(t, process.env.HLOG_RUNTIME_TEST_URL);
+  const dir = await mkdtemp(join(tmpdir(), "hlog-hermes-b1-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const command = join(dir, "hermes");
+  const settings = { HERMES_HOME: dir, HLOG_HERMES_COMMAND: command, DATABASE_URL: process.env.HLOG_RUNTIME_TEST_URL,
+    HLOG_ADMIN_TOKEN: "test-only", POSTGRES_PASSWORD: "test-only", PGPASSWORD: "test-only", HLOG_BLOG_DRAFT_GENERATION_ENABLED: "1",
+    HLOG_BLOG_JOBS_ENABLED: "1", HLOG_BLOG_MANUAL_PUBLISH_ENABLED: "1" };
+  const previous = { ...process.env };
+  Object.assign(process.env, settings);
+  t.after(() => {
+    for (const key of Object.keys(settings)) {
+      if (previous[key] === undefined) delete process.env[key];
+      else process.env[key] = previous[key];
+    }
+  });
+  const source = { id: "source", publisher: "Example", title: "런타임 변경 확인", summary: "공식 릴리스의 변경 사항을 정리합니다.", url: "https://example.com/releases/runtime" };
+  const claim = { id: "claim", text: "API 동작이 바뀌었습니다.", type: "api", sourceId: source.id };
+  const article = { title: "런타임 변경과 워커 적용 조건", description: "공식 문서를 읽고 적용 조건을 정리해요.", articleMode: "applied_analysis",
+    contentMarkdown: "## 변경 내용\n\n" + claim.text, tags: ["운영"], claims: [claim], sources: [source.url],
+    evidencePaths: [], personalContextIds: ["context"], publishDecision: "publish", blockReason: null };
+  await writeFile(command, `#!/usr/bin/env node
+const fs = require("node:fs");
+if (["DATABASE_URL","HLOG_RUNTIME_TEST_URL","HLOG_MIGRATOR_TEST_URL","PGPASSWORD","POSTGRES_PASSWORD","HLOG_ADMIN_TOKEN","HLOG_HERMES_COMMAND"].some(k => k in process.env)) process.exit(9);
+if (process.env.HERMES_HOME !== __dirname) process.exit(10);
+const args = process.argv.slice(2);
+if (args.join(" ") === "auth status openai-codex") {
+  console.log(fs.existsSync(__dirname + "/logged-out") ? "openai-codex: logged out" : "openai-codex: logged in");
+} else {
+  const input = JSON.parse(args[args.indexOf("--oneshot")+1].split("\\nINPUT=").at(-1));
+  fs.writeFileSync(args[args.indexOf("--usage-file")+1], JSON.stringify({api_calls:1,completed:true,failed:false,cost_status:"included",estimated_cost_usd:0,model:args[args.indexOf("--model")+1],provider:"openai-codex"}));
+  console.log(JSON.stringify({...JSON.parse(fs.readFileSync(__dirname + "/article.json")),slug:input.postId}));
+}`, { mode: 0o700 });
+  await writeFile(join(dir, "article.json"), JSON.stringify(article));
+  const preflight = () => promisify(execFile)(process.execPath, ["--experimental-strip-types", "scripts/blog-hermes-auth-preflight.mjs"]);
+  await preflight();
+  await writeFile(join(dir, "logged-out"), "");
+  await assert.rejects(preflight(), /OAuth is not authenticated/);
+  await rm(join(dir, "logged-out"));
+
+  const now = new Date().toISOString();
+  const prepared = prepareDraftInput({
+    personalContextItems: [{ id: "context", category: "H-Log", title: "워커 적용 검토", summary: "공개 자료로 워커 적용을 검토합니다.", allowedUsage: "applied_analysis", publicSafe: true, createdAt: now, updatedAt: now, version: 1 }],
+    topicSources: [{ ...source, sourceType: "official_release_note", signals: { backendAutomationFit: true, directVerificationAvailable: true, originalSourceAvailable: true }, relevanceReason: "워커 적용 조건 검토" }],
+    researchPackSources: [{ ...source, fetchedAt: now, sourceRole: "official", excerpt: "공식 API 변경", claimMetadata: [{ claimId: claim.id, claimText: claim.text, sourceId: source.id }] }],
+  });
+  await pool.query("update blog_automation_policy set generation=true, jobs=true where singleton");
+  const receipt = await createDraftRequestRepository(pool).submit({ commandId: randomUUID(), inputHash: prepared.hash, reason: "로컬 합성 초안" }, async () => prepared, true);
+  const result = await runDraftRequestOnce({ pool, generateArticle: createHermesArticleGenerator(), enabled: true,
+    policy: { dailyEstimatedCostLimit: 1, monthlyEstimatedCostLimit: 10 } });
+  assert.equal(result.status, "completed");
+  const post = (await pool.query("select p.* from posts p join blog_draft_requests r on r.post_id=p.id where r.id=$1", [receipt.requestId])).rows[0];
+  assert.equal(post.status, "drafted");
+  const editorial = createBlogEditorialRepository(pool, { publishEnabled: true });
+  const base = { postId: post.id, expectedCurrentVersionId: post.current_version_id, reason: "합성 검토 완료" };
+  const storedSource = (await pool.query("select id from post_sources where post_id=$1", [post.id])).rows[0];
+  const saved = await editorial.execute({ ...base, action: "save", commandId: randomUUID(), expectedRevision: 0, expectedStatus: "drafted", versionId: post.current_version_id,
+    draft: { title: article.title, description: article.description, contentMarkdown: article.contentMarkdown, evidencePaths: [],
+      claims: [{ text: claim.text, type: claim.type, sourceId: storedSource.id, evidencePath: "", evidenceQuote: "" }] } });
+  const { content_hash: hash } = (await pool.query("select content_hash from post_versions where id=$1", [saved.versionId])).rows[0];
+  const published = await editorial.execute({ ...base, action: "publish", commandId: randomUUID(), expectedRevision: saved.commandRevision,
+    expectedStatus: saved.status, versionId: saved.versionId, contentHash: hash, confirmed: true });
+  assert.equal(published.status, "publishing");
+  const worker = { pool, postId: post.id, workerId: "b1-test", runAt: now, adapter: { async run() { return { status: "succeeded" }; } } };
+  for (let i = 0; i < requiredPublishJobTypes.length; i++) {
+    assert.equal((await runPersistentWorkerOnce(worker)).status, "succeeded");
+  }
+  const visible = async () => (await createPostgresBlogRepository(pool).findPublicBlogContent()).posts.some(p => p.id === post.id);
+  assert(await visible());
+  await editorial.execute({ ...base, expectedCurrentVersionId: saved.versionId, action: "retract", commandId: randomUUID(),
+    expectedRevision: published.commandRevision, expectedStatus: "published", versionId: saved.versionId });
+  assert.equal(await visible(), false);
+  assert.equal((await pool.query("select content_hash from post_versions where id=$1", [saved.versionId])).rows[0].content_hash, hash);
 });

@@ -39,8 +39,10 @@ export type HermesOneShotRunner = (
 export function createHermesChildEnvironment(
   environment: NodeJS.ProcessEnv = process.env,
 ): NodeJS.ProcessEnv {
-  const childEnvironment = { ...environment };
-  delete childEnvironment.HERMES_KANBAN_TASK;
+  const childEnvironment: NodeJS.ProcessEnv = { NODE_ENV: environment.NODE_ENV };
+  for (const key of ["PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "HERMES_HOME", "HERMES_WRITE_SAFE_ROOT", "HERMES_DISABLE_LAZY_INSTALLS"]) {
+    if (environment[key] !== undefined) childEnvironment[key] = environment[key];
+  }
   return childEnvironment;
 }
 

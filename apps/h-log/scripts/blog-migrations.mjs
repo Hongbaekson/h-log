@@ -35,6 +35,7 @@ export const BLOG_MIGRATION_TABLES = [
 ];
 
 export async function runBlogMigrations(connectionString = process.env.DATABASE_URL) {
+  const applyRuntimeGrants = process.env.HLOG_APPLY_RUNTIME_GRANTS === "1";
   if (!connectionString) {
     throw new Error("DATABASE_URL is required");
   }
@@ -46,6 +47,9 @@ export async function runBlogMigrations(connectionString = process.env.DATABASE_
 
   try {
     await client.query("select pg_advisory_lock(710493707)");
+    if (applyRuntimeGrants && (await client.query("select current_user")).rows[0].current_user !== "hlog_migrator") {
+      throw new Error("Compose migrations require the hlog_migrator login");
+    }
     await client.query(`
       create table if not exists schema_migrations (
         version text primary key,
@@ -84,6 +88,9 @@ export async function runBlogMigrations(connectionString = process.env.DATABASE_
       }
     }
 
+    if (applyRuntimeGrants) {
+      await client.query(await readFile(new URL("../deploy/database/runtime-grants.sql", import.meta.url), "utf8"));
+    }
     const current = await client.query(
       "select version from schema_migrations order by version desc limit 1",
     );

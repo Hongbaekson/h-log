@@ -310,8 +310,8 @@
     },
     {
       "dir": "runtime-db-privileges",
-      "status": "pending",
-      "summary": "2026-11-27 B0 완료. 격리 PG16에서 웹·워커용 runtime과 테이블 소유자 migrator를 분리하고 허용·거부 동작을 검증했다. 다음 단계는 B1 서비스별 접속 정보 연결과 기존 데이터 전환 검증이다."
+      "status": "completed",
+      "summary": "2026-11-27 B0·B1 완료. Compose 서비스별 DB 계정, 기존 데이터 소유권 전환과 복원, 구 로그인 회수 후 이전 앱 조회 및 Hermes 자식 환경을 격리 PG16에서 검증했다. 다음 보안·성능 단계는 C0 정적 캐시와 응답 헤더다."
     },
     {
       "dir": "ingress-request-efficiency",

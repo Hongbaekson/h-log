@@ -61,6 +61,7 @@ jobs:
         with:
           node-version: 24
       - run: npm ci
+      - run: node --test scripts/compose-database-roles.test.mjs
       - run: npm run test
       - run: npm run test:projection
       - run: npm run test:projection:db
@@ -76,6 +77,7 @@ jobs:
           PGUSER: hlog_app
           PGPASSWORD: hlog_ci_password
           PGDATABASE: hlog_projection_b0_ci
+          PG_CONTAINER: ${{ job.services.postgres.id }}
           HLOG_MIGRATOR_TEST_URL: postgresql://hlog_migrator:migrator_ci@127.0.0.1/hlog_projection_b0_ci
           HLOG_RUNTIME_TEST_URL: postgresql://hlog_runtime:runtime_ci@127.0.0.1/hlog_projection_b0_ci
         run: |
@@ -83,14 +85,29 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -c "COMMENT ON DATABASE hlog_projection_b0_ci IS 'hlog-public-read-local-v1'"
           psql -X -v ON_ERROR_STOP=1 -f deploy/database/bootstrap.sql
           psql -X -v ON_ERROR_STOP=1 -c "ALTER ROLE hlog_migrator LOGIN PASSWORD 'migrator_ci'; ALTER ROLE hlog_runtime LOGIN PASSWORD 'runtime_ci'"
-          DATABASE_URL="$HLOG_MIGRATOR_TEST_URL" npm run db:migrate
-          psql -X -v ON_ERROR_STOP=1 "$HLOG_MIGRATOR_TEST_URL" -f deploy/database/runtime-grants.sql
+          DATABASE_URL="$HLOG_MIGRATOR_TEST_URL" HLOG_APPLY_RUNTIME_GRANTS=1 npm run db:migrate
+          node --no-warnings --experimental-strip-types --test scripts/runtime-database-grants.integration.test.mjs
+          # A no-owner/no-ACL restore recreates application objects under the restore login.
+          restored=hlog_projection_b0_restored
+          docker exec "$PG_CONTAINER" pg_dump -U "$PGUSER" -d "$PGDATABASE" -Fc --no-owner --no-acl -f /tmp/hlog-b1.dump
+          createdb "$restored"
+          docker exec "$PG_CONTAINER" pg_restore -U "$PGUSER" -d "$restored" --exit-on-error --no-owner --no-acl /tmp/hlog-b1.dump
+          psql -X -v ON_ERROR_STOP=1 -d "$restored" -c "COMMENT ON DATABASE hlog_projection_b0_restored IS 'hlog-public-read-local-v1'"
+          psql -X -v ON_ERROR_STOP=1 -d "$restored" -v source_owner="$PGUSER" -f deploy/database/adopt-existing.sql
+          export HLOG_MIGRATOR_TEST_URL="${HLOG_MIGRATOR_TEST_URL%/*}/$restored" HLOG_RUNTIME_TEST_URL="${HLOG_RUNTIME_TEST_URL%/*}/$restored"
+          DATABASE_URL="$HLOG_MIGRATOR_TEST_URL" HLOG_APPLY_RUNTIME_GRANTS=1 npm run db:migrate
+          for table in post_versions admin_actions; do
+            query="select md5(string_agg(row_to_json(r)::text, chr(10) order by id)) from $table r"
+            before=$(psql -XAt -v ON_ERROR_STOP=1 -c "$query")
+            after=$(psql -XAt -v ON_ERROR_STOP=1 "$HLOG_RUNTIME_TEST_URL" -c "$query")
+            test -n "$before" && test "$before" = "$after" || exit 1
+          done
           node --no-warnings --experimental-strip-types --test scripts/runtime-database-grants.integration.test.mjs
       - run: npm run typecheck
       - run: npm run lint
       - name: Add synthetic files for the standalone trace check
         run: |
           mkdir -p private
-          touch private/standalone-trace-probe.json deploy/env.production deploy/postgres.env.production compose.override.yaml
+          touch private/standalone-trace-probe.json deploy/env.production deploy/postgres.env.production deploy/migrator.env.production compose.override.yaml
       - run: npm run build
       - run: node --test scripts/standalone-trace.test.mjs

@@ -17,6 +17,7 @@ build/
 apps/h-log/compose.override.yaml
 apps/h-log/deploy/env.production
 apps/h-log/deploy/postgres.env.production
+apps/h-log/deploy/migrator.env.production
 apps/h-log/private/
 
 # Terraform local inputs and generated artifacts

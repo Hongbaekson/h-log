@@ -3,7 +3,7 @@ import { existsSync, globSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import test from "node:test";
 
-const excluded = ["private", "phases", "deploy/env.production", "deploy/postgres.env.production", "compose.override.yaml"];
+const excluded = ["private", "phases", "deploy/env.production", "deploy/postgres.env.production", "deploy/migrator.env.production", "compose.override.yaml"];
 
 test("the standalone server omits private files, deployment inputs and phase documents", () => {
   const root = ".next/standalone";

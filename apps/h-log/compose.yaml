@@ -95,7 +95,9 @@ services:
     profiles:
       - tools
     env_file:
-      - ${HLOG_RUNTIME_ENV_FILE:-./deploy/env.dev}
+      - ${HLOG_MIGRATOR_ENV_FILE:-./deploy/migrator.env.dev}
+    environment:
+      HLOG_APPLY_RUNTIME_GRANTS: "1"
     depends_on:
       hlog-postgres:
         condition: service_healthy
@@ -112,9 +114,10 @@ services:
     profiles:
       - dry-run
     env_file:
-      - ${HLOG_RUNTIME_ENV_FILE:-./deploy/env.dev}
+      - ${HLOG_MIGRATOR_ENV_FILE:-./deploy/migrator.env.dev}
     environment:
       HLOG_DRY_RUN_BASE_URL: http://hlog-nginx
+      HLOG_APPLY_RUNTIME_GRANTS: "1"
     depends_on:
       hlog-nginx:
         condition: service_started
@@ -131,6 +134,8 @@ services:
       - ${HLOG_POSTGRES_ENV_FILE:-./deploy/postgres.env.dev}
     volumes:
       - postgres_data:/var/lib/postgresql/data
+      - ./deploy/database:/opt/hlog-database:ro
+      - ./deploy/database/initialize.sql:/docker-entrypoint-initdb.d/10-hlog.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
       interval: 10s

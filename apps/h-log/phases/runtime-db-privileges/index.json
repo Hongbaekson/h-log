@@ -11,8 +11,8 @@
     {
       "step": 1,
       "name": "wire-runtime-and-migration-credentials",
-      "status": "pending",
-      "summary": "서비스별 계정 전환과 Hermes 작성·인증 자식 프로세스의 환경 변수 범위를 검증할 계획이다."
+      "status": "completed",
+      "summary": "2026-11-27 웹·워커·스케줄러와 마이그레이션 계정을 Compose에 연결했다. 격리 PG16의 신규 설치, 기존 볼륨 복제본의 소유권 전환·구 로그인 회수·이전 앱 조회, dump 복원 후 원본·영수증 해시와 발행·철회를 확인했다. Hermes 작성·인증은 대역으로 검증했고 운영 전환은 별도다."
     }
   ]
 }

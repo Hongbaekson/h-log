@@ -219,15 +219,23 @@ describe("Hermes article provider", () => {
     );
   });
 
-  it("removes Hermes kanban tool injection from the child environment", () => {
+  it("keeps the Hermes home and image safety settings while excluding parent credentials", () => {
     const environment = createHermesChildEnvironment({
       HERMES_KANBAN_TASK: "task-123",
       NODE_ENV: "test",
+      DATABASE_URL: "synthetic",
+      HLOG_ADMIN_TOKEN: "synthetic",
+      OTHER_SECRET: "synthetic",
+      HERMES_HOME: "/opt/data",
+      HERMES_WRITE_SAFE_ROOT: "/opt/data",
+      HERMES_DISABLE_LAZY_INSTALLS: "1",
       PATH: "test-path",
     });
 
     assert.equal(environment.HERMES_KANBAN_TASK, undefined);
     assert.equal(environment.PATH, "test-path");
+    assert.deepEqual(environment, { NODE_ENV: "test", PATH: "test-path", HERMES_HOME: "/opt/data",
+      HERMES_WRITE_SAFE_ROOT: "/opt/data", HERMES_DISABLE_LAZY_INSTALLS: "1" });
   });
 
   it("fails closed when Hermes reports a separately billed run", async () => {

@@ -26,6 +26,7 @@ RUN npm run build
 
 FROM job-deps AS migrations
 
+COPY --chown=node:node deploy/database/runtime-grants.sql ./deploy/database/runtime-grants.sql
 COPY --chown=node:node lib ./lib
 COPY --chown=node:node migrations ./migrations
 COPY --chown=node:node scripts ./scripts

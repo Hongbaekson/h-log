@@ -196,10 +196,11 @@ npm run lint
 npm run build
 ```
 
-`.github/workflows/h-log.yml`은 임시 pgvector PostgreSQL service에만 `DATABASE_URL`을 주입해 통합 테스트를 실행한다. 로컬에서는 기존 `hlog-migrate` image를 재사용한다.
+`.github/workflows/h-log.yml`은 일회용 PG16의 fixture 관리자 연결로 통합 테스트용 DB를 만든다. 역할 회귀 검사는 같은 서버에 별도 DB를 만들고 실제 runtime·migrator 계정으로 실행한다. 로컬 개발 DB 초기화와 권한 재적용은 앱 디렉터리에서 다음 명령으로 실행한다.
 
 ```bash
-docker compose --profile tools run --rm --build hlog-migrate npm run test:integration
+docker compose up -d --wait hlog-postgres
+docker compose --profile tools run --rm --build hlog-migrate
 ```
 
 dependency나 보안 경계가 바뀌는 변경은 아래 local security check도 함께 실행한다.
@@ -279,10 +280,13 @@ CI/CD secret으로만 관리한다.
 ```dotenv
 HLOG_RUNTIME_ENV_FILE=/opt/stacks/h-log/deploy/env.production
 HLOG_POSTGRES_ENV_FILE=/opt/stacks/h-log/deploy/postgres.env.production
+HLOG_MIGRATOR_ENV_FILE=/opt/stacks/h-log/deploy/migrator.env.production
 HLOG_AUTO_PUBLISH_ENV_FILE=/opt/stacks/h-log/deploy/env.production
 ```
 
-`deploy/env.production`에는 실제 `DATABASE_URL`, public base URL, privacy 목록과 container 내부 입력 경로를 두고 저장소에 커밋하지 않는다. PostgreSQL container에는 application env를 넘기지 않고 `deploy/postgres.env.production`의 `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`만 주입한다.
+`env.production`에는 웹·워커·자동 발행 부모용 `hlog_runtime`의 `DATABASE_URL`, public base URL, privacy 목록과 입력 경로를 둔다. `migrator.env.production`에는 같은 DB를 가리키는 `hlog_migrator`의 `DATABASE_URL`만 둔다. 두 URL의 암호 부분은 URL 인코딩한다. `postgres.env.production`에는 `POSTGRES_DB`, `POSTGRES_USER=hlog_bootstrap`, `POSTGRES_PASSWORD`, `HLOG_RUNTIME_DB_PASSWORD`, `HLOG_MIGRATOR_DB_PASSWORD`를 설정한다. 세 암호는 서로 다르게 생성하고 각 URL의 디코딩된 암호와 해당 DB 역할의 암호를 맞춘다. 이 세 파일은 서버에서 접근을 제한한다.
+
+빈 볼륨은 최초 기동 시 계정을 생성한다. 기존 볼륨에서는 env 변경만으로 DB 계정이나 소유권이 바뀌지 않는다. 기존 설치는 서비스 재기동 전에 [B1 전환·복귀 절차](../../phases/runtime-db-privileges/step1.md#기존-설치-전환과-복귀)를 따른다.
 
 - `HLOG_PUBLIC_BASE_URL`은 sitemap/feed/llms에 기록할 실제 HTTPS canonical origin이다.
 - `HLOG_WORKER_PUBLIC_BASE_URL`은 container가 Nginx를 확인할 내부 fetch origin이다. Worker는 내부 origin으로 요청하되 sitemap에는 canonical origin이 있는지 검증한다.

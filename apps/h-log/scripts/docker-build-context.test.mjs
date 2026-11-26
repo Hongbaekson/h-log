@@ -10,7 +10,7 @@ import { promisify } from "node:util";
 const exec = promisify(execFile);
 const app = fileURLToPath(new URL("../", import.meta.url));
 const excluded = [
-  "deploy/env.production", "deploy/postgres.env.production", "compose.override.yaml",
+  "deploy/env.production", "deploy/postgres.env.production", "deploy/migrator.env.production", "compose.override.yaml",
   "backups/marker", "deploy/backups/marker", "db.dump", "deploy/db.dump.gz",
   "deploy/db.backup", "private/marker",
 ];

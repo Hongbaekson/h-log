@@ -76,10 +76,16 @@ docker compose exec -T hlog-postgres sh -lc 'pg_dump -U "$POSTGRES_USER" -d "$PO
 주의: 운영 서버에서 같은 Compose 파일을 다른 project 이름으로 재사용하는 복구 리허설은 named volume 재사용 여부를 먼저 확인하지 않으면 live volume을 건드릴 수 있다. 서버에서 리허설할 때는 production volume을 mount하지 않는 임시 `pgvector/pgvector:pg16` 컨테이너를 사용하거나, volume 이름이 완전히 분리된 것이 확인된 테스트 환경만 사용한다.
 
 ```bash
-docker compose -p hlog_restore_rehearsal up -d hlog-postgres
-docker compose -p hlog_restore_rehearsal exec -T hlog-postgres sh -lc 'dropdb -U "$POSTGRES_USER" --if-exists "$POSTGRES_DB" && createdb -U "$POSTGRES_USER" "$POSTGRES_DB"'
-docker compose -p hlog_restore_rehearsal exec -T hlog-postgres sh -lc 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists --no-owner --no-acl' < <dump-file>
+# 새 프로젝트·새 볼륨과 이 DB 전용 env 파일을 확인한 뒤 실행한다.
+set -e
+docker compose -p hlog_restore_rehearsal up -d --wait hlog-postgres
+docker compose -p hlog_restore_rehearsal exec -T hlog-postgres sh -ec 'test "$(psql -XAt -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "select count(*) from pg_tables where schemaname = '\''public'\''")" = 0'
+docker compose -p hlog_restore_rehearsal exec -T hlog-postgres sh -ec 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --exit-on-error --no-owner --no-acl' < "$DUMP_FILE"
+docker compose -p hlog_restore_rehearsal exec -T hlog-postgres sh -ec 'psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v source_owner="$POSTGRES_USER" -f /opt/hlog-database/adopt-existing.sql'
+docker compose -p hlog_restore_rehearsal --profile tools run --rm --build hlog-migrate
 ```
+
+`DUMP_FILE`은 리허설할 로컬 dump 경로다. 백업·복원은 관리 연결을 사용한다. 복원 직후 앱 테이블과 함수는 복원 계정 소유다. 위 두 마지막 명령으로 업무 객체의 소유권과 runtime 권한을 복구한 뒤 runtime 연결로 원본 글 버전·명령 영수증의 행 수와 해시를 백업 기준과 대조한다. monitoring 스키마도 복원했다면 별도 모니터링 역할의 존재를 확인하고 collector에 스키마 USAGE와 `monitoring.database_health` SELECT를 복구한 뒤 `deploy/observability/publishing-views.sql`을 적용해 집계 조회를 확인한다.
 
 리허설 후에는 아래 확인을 수행한다.
 
