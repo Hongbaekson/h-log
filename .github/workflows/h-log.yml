@@ -61,7 +61,7 @@ jobs:
         with:
           node-version: 24
       - run: npm ci
-      - run: node --test scripts/compose-database-roles.test.mjs
+      - run: node --test scripts/compose-database-roles.test.mjs scripts/ingress-static-cache.test.mjs
       - run: npm run test
       - run: npm run test:projection
       - run: npm run test:projection:db

@@ -1,5 +1,7 @@
 # Implementation Plan: H-Log Harness Baseline
 
+2026-11-30 C0 완료. 공개 프록시가 해시 자산의 캐시 정책을 한 번만 전달하고 정적 오류는 저장하지 않도록 수정했다. 같은 URL의 404→200 복구와 두 프로덕션 빌드 사이의 Chrome 링크 이동·새로고침을 로컬에서 검증했다. 다음은 C1 접근 로그 최소화다. [C0 결과](../../../phases/ingress-request-efficiency/step0.md) · [C1 범위](../../../phases/ingress-request-efficiency/step1.md)
+
 2026-11-27 DB 권한 B1 완료. Compose의 웹·워커·스케줄러는 runtime, 마이그레이션은 migrator로 연결한다. 기존 볼륨 복제본과 별도 dump 복원 DB에서 발행·철회와 권한 재적용을 검증했고 구 로그인 회수 후에도 이전 앱으로 원본을 조회했다. 다음은 C0 정적 캐시와 응답 헤더다. [B1 결과와 복귀 절차](../../../phases/runtime-db-privileges/step1.md) · [C0 범위](../../../phases/ingress-request-efficiency/step0.md)
 
 2026-11-27 DB 권한 B0 완료. 격리 PG16에서 runtime 계정으로 공개 조회·관리자 명령·워커·freshness를 검증하고 migrator로 초기 설치·업그레이드·projection 재생성을 확인했다. 다음은 B1 서비스별 접속 정보 연결, 기존 데이터 소유권 전환과 Hermes 자식 환경 검증이다. [B0 역할별 SQL과 결과](../../../phases/runtime-db-privileges/step0.md) · [B1 범위](../../../phases/runtime-db-privileges/step1.md)

@@ -63,6 +63,10 @@ Rendered Compose에서 `hlog-worker`는 internal `app_net`/`data_net`만 사용�
 
 운영 배포 전 같은 Compose boundary를 로컬에서 먼저 확인한다.
 
+정적 자산은 실제 HTML이 참조하는 `/_next/static/` CSS·JS로 검사한다. 정상 파일의 200과 ETag 조건부 304에는 Next.js의 장기 캐시 지시가 한 번만 있어야 한다. 이전 빌드에서만 존재한 파일의 404와 upstream 오류에는 `Cache-Control: no-store`가 있어야 한다. 이 응답들에서 nosniff·frame·referrer·permissions 헤더도 확인한다. 로컬 상태별 회귀 검사는 앱 디렉터리에서 `node --test scripts/ingress-static-cache.test.mjs`로 실행한다.
+
+릴리스 전환 검수에서는 이전 빌드로 탭 두 개를 열어 둔다. 같은 프록시를 새 빌드로 전환한 뒤 한 탭에서는 내부 링크를 누르고 다른 탭에서는 새로고침한다. 두 경로의 본문과 스타일, CSS·JS 응답 상태(200 또는 304)를 확인한다. [C0 검증 기록](../../phases/ingress-request-efficiency/step0.md)
+
 ```bash
 docker compose up -d hlog-postgres hlog-web hlog-nginx
 docker compose ps
