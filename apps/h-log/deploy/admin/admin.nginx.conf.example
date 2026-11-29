@@ -1,8 +1,11 @@
 # Opt-in example only; never mounted by the default Compose configuration.
 # Replace this authority and certificate files only during an approved rollout.
+log_format hlog_admin 'status=$status request_time=$request_time';
+
 server {
   listen 443 ssl;
   server_name admin.hlog.example.org;
+  access_log /var/log/nginx/access.log hlog_admin;
   ssl_certificate /etc/nginx/admin-tls/admin.crt;
   ssl_certificate_key /etc/nginx/admin-tls/admin.key;
   ssl_protocols TLSv1.2 TLSv1.3;

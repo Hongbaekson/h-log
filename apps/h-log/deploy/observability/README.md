@@ -29,6 +29,14 @@ Compose에는 tag와 `docker buildx imagetools inspect`로 확인한 multi-archi
 - 60초 수집/10초 timeout, self 지표 5종과 scrape 상태만 저장한다. `instance=prometheus` 별칭을 사용하고 주소가 든 target 상세 series는 저장하지 않는다. 최대 2,000 sample/10 label/값 128자/body 1 MiB다.
 - Retention `7d`/`1GB` 중 먼저 도래하는 조건이며 선택 이미지의 실제 flag 결과를 smoke로 확인한다. 1GB는 1 GiB(1,073,741,824 bytes)로 해석한다. WAL/head/compaction과 로그 때문에 전체 디스크 hard quota는 아니다. 전체 예산 3 GiB 중 Prometheus 2 GiB, Grafana 512 MiB를 배정한다. 로그는 서비스당 10 MiB × 3개이며 gateway 추가분 30 MiB는 예비 공간에서 차감했다.
 
+## NGINX 접근 로그와 오류 로그
+
+공개 프록시와 선택형 관리자 프록시는 접근 로그 한 줄에 `status=200 request_time=0.012` 형태로 응답 상태와 처리 시간(초)을 기록한다. 서비스별 오류 비율과 느린 요청 빈도를 확인할 때 사용한다. 수집 시각은 `docker compose logs --timestamps`로 볼 수 있다. 모니터링 gateway는 접근 기록을 끈다. [NGINX 처리 시간 정의](https://nginx.org/en/docs/http/ngx_http_log_module.html#log_format)
+
+NGINX 오류 로그는 stderr로 나간다. upstream이 응답 헤더를 보내기 전에 연결을 닫은 502를 로컬에서 재현했을 때 클라이언트 주소, 요청 경로와 검색어, upstream 주소, 리퍼러가 오류 메시지에 포함됐다. 오류 조사 결과를 공유할 때는 시각·서비스·오류 유형을 발췌한다.
+
+두 프록시의 Compose 설정은 컨테이너별로 stdout·stderr를 합쳐 `json-file`의 `max-size: 10m`, `max-file: 3`을 사용한다. 파일당 10 MiB에서 회전하고 현재 파일을 포함해 최대 3개를 보관한다. 보존 일수는 요청량과 오류량에 따라 달라진다. 로컬 검증값이며 운영 적용 시점과 보존 예산은 배포 전 확정한다. [Docker 로그 회전](https://docs.docker.com/engine/logging/drivers/json-file/#options) · [C1 검증 결과](../../phases/ingress-request-efficiency/step1.md)
+
 ## 시작과 종료
 
 앱 디렉터리에서 실행한다. 먼저 저장소 **밖**의 접근 제한 디렉터리에 무작위 비밀번호 파일을 만든다. 비밀번호를 CLI 인자, Git, `.env.example` 또는 화면 캡처에 넣지 않는다. Windows에서는 현재 사용자만 읽는 디렉터리 ACL을 사용한다. Linux의 Compose file secret은 host 파일 bind이므로 uid/gid 재지정을 신뢰하지 말고 컨테이너 UID 472가 읽을 수 있는지 확인한다. 예를 들어 host 부모 디렉터리 0700과 파일 0444를 사용하면 다른 host 사용자의 경로 접근을 막으면서 지정 컨테이너의 읽기를 허용할 수 있다. [Grafana file secret 방식](https://grafana.com/docs/grafana/latest/setup-grafana/configure-docker/#configure-grafana-with-docker-secrets)을 사용한다.

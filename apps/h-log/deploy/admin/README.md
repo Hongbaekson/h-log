@@ -11,6 +11,7 @@ A3 Step 3의 로컬 검수 패키지다. `admin.nginx.conf.example`과 `compose.
 - 공개 canonical/worker 검증 URL은 공개 origin이다. web upstream에는 공개 host port를 추가하지 않는다. 같은 app network의 정확한 Host/키를 가진 내부 요청은 proxy 경유 여부를 인증으로 구분할 수 없으므로 네트워크 접근도 제한한다.
 - PDF 업로드 경로만 raw body 최대 5 MiB·30초, processor 응답 90초를 허용한다. 다른 관리 명령은 256 KiB/15초다. 앱의 더 작은 요청 제한은 그대로 적용한다. web의 UID 1001·32 MiB PDF tmpfs와 native 도구를 유지한다.
 - 관리자 응답은 no-store/noindex/no-referrer다. Nginx에서 같은 upstream 보안 헤더를 숨기고 한 번만 설정한다. 공개 PDF의 cache/epoch 정책을 관리자 설정으로 덮어쓰지 않는다.
+- 관리자 프록시의 접근 로그에는 응답 상태와 처리 시간만 기록한다. 장애 시 stderr에 남는 요청 정보와 로그 회전 기준은 별도 안내에 정리했다. [프록시 로그 안내](../observability/README.md#nginx-접근-로그와-오류-로그)
 
 설정 확인만 할 때 앱 디렉터리에서 실행한다. 필요한 env 파일은 값이 출력되지 않도록 비공개로 준비한다.
 

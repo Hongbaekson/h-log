@@ -1,5 +1,7 @@
 # Implementation Plan: H-Log Harness Baseline
 
+2026-11-30 C1 완료. 공개·관리자 프록시의 접근 로그에 응답 상태와 처리 시간만 남기고 컨테이너별 로그 회전을 설정했다. 로컬 합성 요청으로 접근 로그 12건과 502 오류 로그를 각각 검증했다. 다음은 C2 웹 헬스체크에서 홈 렌더링 제거다. [C1 결과](../../../phases/ingress-request-efficiency/step1.md) · [C2 범위](../../../phases/ingress-request-efficiency/step2.md)
+
 2026-11-30 C0 완료. 공개 프록시가 해시 자산의 캐시 정책을 한 번만 전달하고 정적 오류는 저장하지 않도록 수정했다. 같은 URL의 404→200 복구와 두 프로덕션 빌드 사이의 Chrome 링크 이동·새로고침을 로컬에서 검증했다. 다음은 C1 접근 로그 최소화다. [C0 결과](../../../phases/ingress-request-efficiency/step0.md) · [C1 범위](../../../phases/ingress-request-efficiency/step1.md)
 
 2026-11-27 DB 권한 B1 완료. Compose의 웹·워커·스케줄러는 runtime, 마이그레이션은 migrator로 연결한다. 기존 볼륨 복제본과 별도 dump 복원 DB에서 발행·철회와 권한 재적용을 검증했고 구 로그인 회수 후에도 이전 앱으로 원본을 조회했다. 다음은 C0 정적 캐시와 응답 헤더다. [B1 결과와 복귀 절차](../../../phases/runtime-db-privileges/step1.md) · [C0 범위](../../../phases/ingress-request-efficiency/step0.md)

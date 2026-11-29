@@ -11,7 +11,8 @@
     {
       "step": 1,
       "name": "minimize-ingress-access-logs",
-      "status": "pending"
+      "status": "completed",
+      "summary": "2026-11-30 C1 완료. 공개·관리자 접근 로그 12건에 상태와 처리 시간만 남았고 합성 식별 표식은 0건이었다. gateway 접근 로그 비활성, 502 오류 로그의 잔여 요청 정보와 프록시별 회전 설정 10 MiB × 3개를 격리 검증했다."
     },
     {
       "step": 2,

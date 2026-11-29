@@ -31,11 +31,16 @@
 
 ```sh
 docker compose config --quiet
+node --test scripts/ingress-access-log.test.mjs
 # 합성 요청 직후 해당 테스트 컨테이너의 로그만 사용한다.
 docker compose logs --no-color hlog-nginx
 ```
 
-검증 결과와 남은 제한을 이 phase의 `index.json`에 기록한다.
+## 2026-11-30 로컬 검증 결과
+
+- 고정 NGINX 1.30.7의 공개·관리자 프록시에 합성 요청을 보냈다. 변경 전에는 양쪽 접근 로그에서 검색어·경로, 전달 IP, 리퍼러, 사용자 에이전트, Basic 인증 사용자명을 확인했다.
+- 변경 후 공개 프록시 7건과 관리자 HTTPS 프록시 5건에서 각 요청의 응답 상태와 초 단위 처리 시간만 남았다. 정상·인증 거부·없는 경로·upstream 장애를 포함했고 검색어·경로·주소·헤더·인증 표식은 0건이었다. 공개 `/admin`, `/api/internal`, `/metrics`는 404였다. 모니터링 gateway는 health 200, metrics·probe 404였고 접근 로그는 0건이었다.
+- 양쪽 502의 stderr에는 upstream 연결 종료 사유와 클라이언트 주소, 요청 경로·검색어, upstream 주소, 리퍼러가 남았다. 합성 Authorization 헤더와 쿠키 값은 이 오류에서 발견되지 않았다. 두 프록시의 실제 컨테이너에서 `json-file` 회전 설정 10 MiB × 3개를 확인했다. 운영 보존 정책과 적용 시점은 별도다. [로그 해석·보존 기준](../../deploy/observability/README.md#nginx-접근-로그와-오류-로그)
 
 ## 하지 말 것
 
