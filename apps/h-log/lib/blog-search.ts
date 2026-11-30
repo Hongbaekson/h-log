@@ -250,7 +250,7 @@ export function searchPublishedBlogPosts(
           matchedBy,
           postId: entry.post.id,
           publishedAt: entry.post.publishedAt ?? entry.post.updatedAt,
-          score: Number((keywordScore * 0.6 + vectorScore * 0.4).toFixed(6)),
+          score: blogSearchScore(keywordScore, vectorScore),
           slug: entry.post.slug,
           tags: getPostTags(entry.post.id, store),
           title: entry.version.title,
@@ -702,9 +702,9 @@ function toBlogSearchUsageEvent(
   };
 }
 
-function isAbnormalSearchQuery(
+export function isAbnormalSearchQuery(
   normalizedQuery: string,
-  policy: BlogSearchRequestPolicy,
+  policy: BlogSearchRequestPolicy = DEFAULT_BLOG_SEARCH_REQUEST_POLICY,
 ): boolean {
   if (normalizedQuery.length > policy.maxQueryLength) {
     return true;
@@ -861,25 +861,26 @@ function scoreKeywordMatch(
   const tags = store.tags
     .filter((tag) => tag.postId === entry.post.id)
     .map((tag) => tag.tag);
-  const haystack = normalizeSearchQuery(
-    [
-      entry.post.title,
-      entry.post.description,
-      entry.version.title,
-      entry.version.description,
-      entry.version.contentMarkdown,
-      tags.join(" "),
-    ].join(" "),
-  );
-  const canonicalTags = normalizeBlogTags(tags).map(normalizeSearchQuery);
-  const matchedTokenCount = tokens.filter((token) => haystack.includes(token)
-    || canonicalTags.includes(normalizeSearchQuery(normalizeBlogTag(token)))).length;
+  const document = blogSearchDocument(entry, tags);
+  const matchedTokenCount = tokens.filter((token) => document.text.includes(token)
+    || document.tags.includes(normalizeSearchQuery(normalizeBlogTag(token)))).length;
 
   return matchedTokenCount === 0 ? 0 : matchedTokenCount / tokens.length;
 }
 
-function compareSearchResults(a: BlogSearchResult, b: BlogSearchResult): number {
+export function blogSearchDocument({ post, version }: PublicBlogRouteEntry, tags: readonly string[]) {
+  return {
+    text: normalizeSearchQuery([post.title, post.description, version.title, version.description, version.contentMarkdown, ...tags].join(" ")),
+    tags: normalizeBlogTags(tags).map(normalizeSearchQuery),
+  };
+}
+
+export function compareSearchResults(a: Pick<BlogSearchResult, "score" | "slug">, b: Pick<BlogSearchResult, "score" | "slug">): number {
   return b.score - a.score || a.slug.localeCompare(b.slug, "ko");
+}
+
+export function blogSearchScore(keywordScore: number, vectorScore = 0) {
+  return Number((keywordScore * 0.6 + vectorScore * 0.4).toFixed(6));
 }
 
 function getBlogSearchMatchReason(matchedBy: {
@@ -897,7 +898,7 @@ function getBlogSearchMatchReason(matchedBy: {
   return "keyword";
 }
 
-function normalizeSearchQuery(query: string): string {
+export function normalizeSearchQuery(query: string): string {
   return query.trim().replace(/\s+/g, " ").toLocaleLowerCase("ko-KR");
 }
 

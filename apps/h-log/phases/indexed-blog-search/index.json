@@ -5,8 +5,8 @@
     {
       "step": 0,
       "name": "search-document-and-index",
-      "status": "pending",
-      "summary": "한국어 질문과 복수 정답을 고정해 검색 동등성과 상위 3개 적중률을 함께 평가할 계획이다."
+      "status": "completed",
+      "summary": "2026-12-01 F4 Step 0 완료. 공개 검색 문서와 부분 GIN 인덱스를 기존 재생성 절차에 연결했다. 키워드 후보·점수·태그 순서는 원본과 일치했다. 합성 질문 12개의 최종 평가 Hit@3은 기존·후보 모두 2/5, 무정답 오탐은 0/1이다."
     },
     {
       "step": 1,

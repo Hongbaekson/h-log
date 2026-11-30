@@ -1,0 +1,29 @@
+{
+  "reviewedOn": "2026-12-01",
+  "reviewedCorpusHash": "9057c92d58b238389efdbf3b5dd77e39261f5de82bc70c40bfc401c2640412da",
+  "posts": [
+    {"id":"backup","version":1,"title":"DB 백업 복구","body":"PostgreSQL 덤프로 데이터베이스를 복원한다. 진행률 90%와 restore_id를 기록한다.","tags":["postgres","운영"]},
+    {"id":"cache","version":1,"title":"페이지 캐시 갱신","body":"Next.js에서 수정한 글이 바로 보이도록 캐시를 무효화한다.","tags":["nextjs","웹"]},
+    {"id":"queue","version":1,"title":"메시지 큐 재처리","body":"Redis Streams 소비자가 누락된 메시지를 다시 읽는다.","tags":["Redis","운영"]},
+    {"id":"restore","version":1,"title":"재해 복구 훈련","body":"DB 스냅샷으로 PostgreSQL을 복원한다. RTO를 점검한다.","tags":["PostgreSQL","운영"]},
+    {"id":"trace","version":1,"title":"경로와 지표","body":"ＣＰＵ 수치와 path\\file, a_b를 그대로 기록한다.","tags":["측정"]}
+  ],
+  "questions": {
+    "tuning": [
+      {"q":"복구","answers":["backup","restore"],"baselineTop3":[["backup",0.6],["restore",0.6]]},
+      {"q":"포스트그레스","answers":["backup","restore"],"baselineTop3":[]},
+      {"q":"NEXTJS","answers":["cache"],"baselineTop3":[["cache",0.6]]},
+      {"q":"Redis 큐","answers":["queue"],"baselineTop3":[["queue",0.6]]},
+      {"q":"없는행성","answers":[],"baselineTop3":[]},
+      {"q":"DB 은하수","answers":[],"baselineTop3":[["backup",0.3],["restore",0.3]]}
+    ],
+    "heldOut": [
+      {"q":"알티오","answers":["restore"],"baselineTop3":[]},
+      {"q":"백업에서 데이터를 되살리는 방법","answers":["backup","restore"],"baselineTop3":[]},
+      {"q":"  postGRESQL   복원  ","answers":["backup","restore"],"baselineTop3":[["backup",0.6],["restore",0.6]]},
+      {"q":"캐시","answers":["cache"],"baselineTop3":[["cache",0.6]]},
+      {"q":"잃어버린 이벤트 되읽기","answers":["queue"],"baselineTop3":[]},
+      {"q":"우주선 항법","answers":[],"baselineTop3":[]}
+    ]
+  }
+}

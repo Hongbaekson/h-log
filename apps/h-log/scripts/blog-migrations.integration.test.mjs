@@ -56,6 +56,7 @@ test(
         "014_public_read_models",
         "015_public_read_freshness",
         "016_public_blog_lists",
+        "017_public_blog_search",
       ]);
 
       const extension = await database.query(
@@ -86,7 +87,7 @@ test(
 
       const secondRun = await runBlogMigrations(testUrl.toString());
       assert.deepEqual(secondRun.appliedVersions, []);
-      assert.equal(secondRun.currentVersion, "016_public_blog_lists");
+      assert.equal(secondRun.currentVersion, "017_public_blog_search");
 
       const versions = await database.query(
         "select version from schema_migrations order by version",
@@ -108,6 +109,7 @@ test(
         { version: "014_public_read_models" },
         { version: "015_public_read_freshness" },
         { version: "016_public_blog_lists" },
+        { version: "017_public_blog_search" },
       ]);
     } finally {
       await database.end();
@@ -159,7 +161,7 @@ test("Brain command migration preserves legacy versions, public snapshots and au
     [id, randomUUID(), "b".repeat(64), JSON.stringify({ action: "save", noteId: id, commandRevision: 2 })]);
     const beforePdfNotes = await database.query("select * from brain_notes");
     const beforePdfAudit = await database.query("select * from admin_actions order by id");
-    assert.deepEqual((await runBlogMigrations(url.toString())).appliedVersions, ["007_resume_pdf_storage", "008_blog_editorial_commands", "009_blog_draft_requests", "010_blog_automation_policy", "011_publish_job_admin_id", "012_observability_signals", "013_brain_note_reviews", "014_public_read_models", "015_public_read_freshness", "016_public_blog_lists"]);
+    assert.deepEqual((await runBlogMigrations(url.toString())).appliedVersions, ["007_resume_pdf_storage", "008_blog_editorial_commands", "009_blog_draft_requests", "010_blog_automation_policy", "011_publish_job_admin_id", "012_observability_signals", "013_brain_note_reviews", "014_public_read_models", "015_public_read_freshness", "016_public_blog_lists", "017_public_blog_search"]);
     assert.deepEqual((await database.query("select * from brain_note_versions")).rows, versions.rows);
     assert.deepEqual((await database.query("select * from brain_notes")).rows, beforePdfNotes.rows);
     assert.deepEqual((await database.query("select * from admin_actions order by id")).rows, beforePdfAudit.rows);

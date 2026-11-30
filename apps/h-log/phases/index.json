@@ -286,7 +286,7 @@
     {
       "dir": "indexed-blog-search",
       "status": "pending",
-      "summary": "2026-11-06: F4 plan registered with 2 pending steps for 미리 생성한 검색 데이터와 단일 조회. Execution starts from its documented prerequisites in PERFORMANCE_REBUILD_PLAN.md. Original data, selected public versions, privacy and measured recovery are acceptance criteria."
+      "summary": "2026-12-01 F4 Step 0 완료. 공개 키워드 검색의 정규화·후보 점수·순서, 선택적 trigram 인덱스와 재생성을 검증했다. F 트랙은 10개 완료·12개 대기다. 다음은 F4 Step 1 공개 검색 API·화면의 중복 조회 제거다."
     },
     {
       "dir": "brain-performance",

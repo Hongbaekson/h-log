@@ -1,5 +1,7 @@
 # 원본·공개 선택·조회용 데이터 계약
 
+2026-12-01 F4 Step 0에서 migration 017의 검색 문서와 키워드 후보 조회를 구현했다. 같은 읽기 snapshot에서 현재 공개 버전·표식과 활성 generation의 정책 및 검색 버전을 확인한다. 문서 삭제나 검색 해시 불일치는 미스로 반환한다. 공개 API 연결은 F4 Step 1에 둔다. [검색 동등성 및 실행 계획](../../../phases/indexed-blog-search/step0.md)
+
 2026-11-19 F3 Step 5에서 네 크롤러 응답에 `private, no-store`를 적용했다. 작은 출력은 현재 공개 선택과 활성 generation을 확인한 뒤 재사용한다. [크롤러 출력 검수](PUBLIC_CRAWLER_OUTPUT_REVIEW.md).
 
 2026-11-19 F3 Step 4에서 상세와 탐색 링크에 같은 snapshot·fallback 예산을 적용했다. 블로그와 Brain의 양방향 참조는 각각의 요청에서 현재 공개 선택을 확인한다. [상세 조회 검수](PUBLIC_BLOG_DETAIL_REVIEW.md).

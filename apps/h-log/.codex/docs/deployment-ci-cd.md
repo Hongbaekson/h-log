@@ -288,6 +288,8 @@ HLOG_AUTO_PUBLISH_ENV_FILE=/opt/stacks/h-log/deploy/env.production
 
 빈 볼륨은 최초 기동 시 계정을 생성한다. 기존 볼륨에서는 env 변경만으로 DB 계정이나 소유권이 바뀌지 않는다. 기존 설치는 서비스 재기동 전에 [B1 전환·복귀 절차](../../phases/runtime-db-privileges/step1.md#기존-설치-전환과-복귀)를 따른다.
 
+migration 017은 `public` 스키마의 `pg_trgm`을 사용한다. 새 DB는 bootstrap이 확장을 설치한다. 기존 DB는 017 실행 전에 DB 관리자가 대상 DB에서 `CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public`을 실행하고 설치 스키마를 확인한다. 017은 파생 테이블에 저장 생성 열과 GIN 인덱스를 추가하므로 기존 데이터 크기와 테이블 잠금을 배포 시간에 반영한다. 새 검색 manifest에 맞춰 projected 모드 전환 전에 전체 generation을 재생성한다. [검색 문서 검증 및 재생성](../../phases/indexed-blog-search/step0.md)
+
 - `HLOG_PUBLIC_BASE_URL`은 sitemap/feed/llms에 기록할 실제 HTTPS canonical origin이다.
 - `HLOG_WORKER_PUBLIC_BASE_URL`은 container가 Nginx를 확인할 내부 fetch origin이다. Worker는 내부 origin으로 요청하되 sitemap에는 canonical origin이 있는지 검증한다.
 - Timer 활성화 전 `HLOG_PRIVACY_ORGANIZATION_NAMES`, `HLOG_PRIVACY_PRIVATE_REPOSITORIES`를 실제 차단 대상의 JSON string array로 설정한다. localhost canonical 또는 확인되지 않은 빈 목록을 scheduled production 값으로 사용하지 않는다.

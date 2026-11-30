@@ -33,7 +33,8 @@ BEGIN
   FOREACH name IN ARRAY ARRAY[
     'preserve_brain_history()', 'preserve_resume_pdf_version()', 'public_read_lock()',
     'public_read_mark(text,text)', 'public_read_before_write()', 'public_read_after_write()',
-    'public_read_after_truncate()', 'public_read_list_hash(text,jsonb)', 'public_read_valid_blog_list(jsonb)'
+    'public_read_after_truncate()', 'public_read_list_hash(text,jsonb)', 'public_read_valid_blog_list(jsonb)',
+    'public_read_search_hash(text,jsonb,jsonb)'
   ] LOOP
     routine := to_regprocedure('public.' || name);
     IF routine IS NULL THEN CONTINUE; END IF;

@@ -1,5 +1,7 @@
 # Implementation Plan: H-Log Harness Baseline
 
+2026-12-01 F4 Step 0 완료. 합성 공개 글 1,000개에서 PostgreSQL 검색 후보를 기존 키워드 함수와 대조하고, 두 글자 검색의 순차 검색 비용을 측정했다. 다음은 F4 Step 1의 검색 API·화면 단일 조회와 캐시 검증이다. [Step 0 결과](../../../phases/indexed-blog-search/step0.md) · [Step 1 범위](../../../phases/indexed-blog-search/step1.md)
+
 2026-12-01 C2 완료로 ingress 효율 개선 C0–C2를 마쳤다. 웹 헬스체크가 정적 아이콘에 HEAD 요청을 보내도록 변경했다. 로컬 30회 측정에서 홈 렌더와 업무 SQL이 모두 0회였다. 다음 성능 단계는 F4 Step 0 공개 블로그 검색 문서와 인덱스다. [C2 검증 결과](../../../phases/ingress-request-efficiency/step2.md) · [F4 Step 0](../../../phases/indexed-blog-search/step0.md)
 
 2026-11-30 C1 완료. 공개·관리자 프록시의 접근 로그에 응답 상태와 처리 시간만 남기고 컨테이너별 로그 회전을 설정했다. 로컬 합성 요청으로 접근 로그 12건과 502 오류 로그를 각각 검증했다. 다음은 C2 웹 헬스체크에서 홈 렌더링 제거다. [C1 결과](../../../phases/ingress-request-efficiency/step1.md) · [C2 범위](../../../phases/ingress-request-efficiency/step2.md)

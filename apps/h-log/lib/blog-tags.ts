@@ -14,3 +14,10 @@ export function normalizeBlogTag(tag: string): string {
 export function normalizeBlogTags(tags: readonly string[]): string[] {
   return [...new Set(tags.map(normalizeBlogTag).filter(Boolean))];
 }
+
+// A tag can be stored under any spelling in its alias group.
+export function blogTagSearchSpellings(token: string): string[] {
+  const canonical = normalizeBlogTag(token).toLowerCase();
+  const spellings = [...aliases].filter(([, tag]) => tag.toLowerCase() === canonical).map(([spelling]) => spelling);
+  return [token, canonical, ...spellings];
+}
