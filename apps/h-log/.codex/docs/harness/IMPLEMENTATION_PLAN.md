@@ -1,5 +1,7 @@
 # Implementation Plan: H-Log Harness Baseline
 
+2026-12-01 C2 완료로 ingress 효율 개선 C0–C2를 마쳤다. 웹 헬스체크가 정적 아이콘에 HEAD 요청을 보내도록 변경했다. 로컬 30회 측정에서 홈 렌더와 업무 SQL이 모두 0회였다. 다음 성능 단계는 F4 Step 0 공개 블로그 검색 문서와 인덱스다. [C2 검증 결과](../../../phases/ingress-request-efficiency/step2.md) · [F4 Step 0](../../../phases/indexed-blog-search/step0.md)
+
 2026-11-30 C1 완료. 공개·관리자 프록시의 접근 로그에 응답 상태와 처리 시간만 남기고 컨테이너별 로그 회전을 설정했다. 로컬 합성 요청으로 접근 로그 12건과 502 오류 로그를 각각 검증했다. 다음은 C2 웹 헬스체크에서 홈 렌더링 제거다. [C1 결과](../../../phases/ingress-request-efficiency/step1.md) · [C2 범위](../../../phases/ingress-request-efficiency/step2.md)
 
 2026-11-30 C0 완료. 공개 프록시가 해시 자산의 캐시 정책을 한 번만 전달하고 정적 오류는 저장하지 않도록 수정했다. 같은 URL의 404→200 복구와 두 프로덕션 빌드 사이의 Chrome 링크 이동·새로고침을 로컬에서 검증했다. 다음은 C1 접근 로그 최소화다. [C0 결과](../../../phases/ingress-request-efficiency/step0.md) · [C1 범위](../../../phases/ingress-request-efficiency/step1.md)

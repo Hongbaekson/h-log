@@ -203,7 +203,8 @@ rollback 후에는 production smoke를 다시 실행한다. smoke가 계속 실�
 
 ## 실패 처리
 
-- web healthcheck 실패: `hlog-web` logs, image tag, env_file 주입 여부를 확인한다.
+- `hlog-web`은 컨테이너 안에서 30초마다 `HEAD http://127.0.0.1:3000/icon.svg`를 보낸다. 제한 시간은 5초이고 HTTP 200이면 성공한다. 실패하면 웹 로그와 이미지 태그, 정적 아이콘 응답을 확인한다. Nginx는 웹이 `healthy`가 된 뒤 기동한다.
+- 웹이 `healthy`인데 최근 글이나 블로그를 읽을 수 없으면 DB 연결 지표 `pg_up`과 공개 페이지의 `probe_success`(home, blog)를 함께 확인한다. 홈은 최근 글 조회 실패를 안내하면서 HTTP 200을 반환할 수 있다. 발행 글 상세와 Markdown 응답은 공개 ingress에서 별도로 검수한다. [C2 장애 검증](../../phases/ingress-request-efficiency/step2.md)
 - Nginx 502/504: `hlog-web:3000` upstream, `hlog-web` health, Nginx config mount를 확인한다.
 - public blog 404: published fixture 또는 DB selector가 `status=published` 최신 version만 읽는지 확인한다.
 - Markdown endpoint 실패: `content_hash` mismatch와 `renderCrawlerMarkdownForPostVersion` 경계를 확인한다.

@@ -17,7 +17,8 @@
     {
       "step": 2,
       "name": "remove-home-render-from-healthcheck",
-      "status": "pending"
+      "status": "completed",
+      "summary": "2026-12-01 C2 완료. 같은 합성 DB와 웹에서 기존 홈 요청 30회는 SQL 270건, 정적 아이콘 HEAD 30회는 홈 렌더·SQL·본문 모두 0이었다. 격리 Compose에서 웹 재기동, DB 중단 중 healthy와 pg_up=0, 웹 중단 시 공개 페이지 probe 실패 및 복구를 검증했다. 응답 시간은 로컬 측정값이다."
     }
   ]
 }
