@@ -31,8 +31,10 @@ describe("DB-backed public blog read path", () => {
         const name = path.split("/")[2];
         assert.ok(source.includes(`publicCrawlerResponse("${name}", request)`), path);
         assert.doesNotMatch(source, /buildBlogCrawlerOutputs|loadPublicBlogContentStore/);
+      } else if (path === productionBlogSurfaces[2]) {
+        assert.match(source, /loadPublicBlogContentStoreBySlug\(slug\)/);
       } else {
-        assert.match(source, /loadPublicBlogContentStore/);
+        assert.match(source, /publicBlogSearch/);
       }
     }
   });

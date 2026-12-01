@@ -2,7 +2,7 @@
 
 ## 상태와 선행 조건
 
-pending — 2026-11-06 등록한 F4의 중복 전체 조회를 줄인 검색 흐름 단계다. 구현 완료 판정은 이 파일의 인수 기준과 검증 결과로 한다.
+completed — 2026-12-02. 공개 검색 화면과 API의 중복 전체 조회를 제거하고 F1 fixture로 HTTP 응답과 DB 전송량을 측정했다.
 
 F4 Step 0 완료.
 
@@ -84,4 +84,34 @@ git diff --check
 
 ## 다음 단계
 
-F5 Step 0 `reusable-graph-layouts`. 독립 실행 조건은 전체 계획을 따른다.
+F5 Step 0 [Brain 그래프 배치 재사용](../brain-performance/step0.md).
+
+## 구현과 검증 결과
+
+`projected`에서 검색 화면은 태그 개수만 조회한다. API는 같은 읽기 트랜잭션에서 공개 선택·소유자·검색 문서를 확인하고, 점수순 한 페이지에 필요한 공개 카드만 읽는다. 캐시에는 최대 6개 후보의 ID·점수와 페이지 정보가 들어간다. 검색어별 최근 한 페이지를 최대 5분 보관하며, 태그·페이지·generation·원본 revision·정책·manifest가 일치할 때 사용한다. 현재 버전과 다른 검색 문서는 기존 복구 한도 안에서 다시 만든다.
+
+기본 `source` 모드에서는 서버가 읽은 공개 원본으로 태그와 첫 검색 응답을 함께 만들어 보낸다. 브라우저에서 처음 표시할 때 추가 API 요청은 0건이었다. `shadow`는 같은 DB snapshot에서 원본과 파생 결과를 대조하고 원본 결과를 반환한다.
+
+### HTTP 결과와 응답 비용
+
+Step 0 한국어 질문 12개 각각에 기본 페이지, PostgreSQL 별칭과 범위 밖 페이지, 웹 태그를 적용했다. HTTP 결과의 카드·순위·점수·페이지가 기존 검색 함수와 일치했다. 별도 9개 결과에서 두 번째 페이지를 적중시킨 뒤 한 글을 철회하고 다른 글의 버전을 교체했다. 각 변경 직후 이전 결과는 0건이었고 재생성 전에도 새 본문 검색이 가능했다.
+
+F1의 합성 공개 글 1,000개와 비공개 대조 글 2개, 글당 버전 2개를 사용했다. loopback production standalone과 PG16의 자원 상한은 각각 2 CPU/2 GiB, 1 CPU/1 GiB다. 준비 요청 후 조건별 32건을 동시성 8로 실행했다. 미적중에는 동일한 결과·점수를 내는 서로 다른 검색어를, 적중에는 F1의 `Redis`를 사용했다. DB·OS 캐시는 비우지 않았다.
+
+| 검색 API 조건 | p50 | p95 | 요청당 SELECT | 원본 본문 행 | DB 응답 바이트 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 미적중 | 108.37 ms | 191.19 ms | 5 | 0 | 78,422 |
+| 적중 | 47.34 ms | 86.07 ms | 4 | 0 | 3,280 |
+
+F1 두 기준 실행으로 계산한 예산은 p50 2,791.34 ms, p95 3,682.69 ms다. SELECT 횟수와 원본 행 수는 앱 전용 DB 역할의 `pg_stat_statements` 차이다. 바이트는 동일한 `Redis` 질의를 별도 연결로 실행해 트랜잭션 시작부터 종료까지 받은 PostgreSQL 프로토콜 바이트다. 미적중에는 일치하는 1,000개 글의 순위 후보가 포함된다. 같은 fixture에서 검색 화면 HTML은 SELECT 3회, 본문 0행이었다. 이어진 적중 API를 합친 첫 표시 비용은 HTTP 2건, SELECT 7회, 본문 0행이다.
+
+### 회귀 검증과 재현
+
+- 검색·목록 경로 집중 테스트 33개, 전체 단위 테스트 305개 통과. DB 환경이 필요한 29개는 단위 실행에서 건너뛰었다. 일반 DB 통합 33개, projection DB 35개, SEO HTTP 21개가 통과했다. projection의 별도 Step 0 인덱스 성능 실험은 기본 실행에서 제외했다. 커밋 대상 소스의 lint·typecheck·production build를 통과했다.
+- 개발·프로덕션에서 1440/390/320px, 키보드 검색, 뒤로/앞으로 가기, 검색 중 이동과 늦은 응답, 503 후 같은 검색 재시도를 확인했다. JS를 끈 상태에서 GET 제출·태그·목록 이동을 확인했다. 프로덕션에서 Home 레이더와 Brain의 다섯 배치·검색·reader·뒤로 가기도 확인했다.
+- 아래 두 테스트는 각각 **별도의 비어 있는** loopback `hlog_projection_*` DB와 해당 DB에 연결한 `projected` 서버를 사용한다. migration과 기존 로컬 소유 표식이 필요하다. 환경 변수 `DATABASE_URL`은 fixture 작성 계정, `HLOG_SEARCH_HTTP_ORIGIN`은 서버 주소다. 성능 검증에는 DB의 `pg_stat_statements`와 읽기 전용 앱 역할 이름 `HLOG_SEARCH_APP_ROLE`을 설정한다. fixture는 브라우저 검증까지 유지한 뒤 소유한 환경과 함께 정리한다.
+
+```sh
+HLOG_SEARCH_HTTP_TEST=1 node --no-warnings --experimental-strip-types --test scripts/blog-search-flow.http.test.mjs
+HLOG_SEARCH_BENCHMARK=1 node --no-warnings --experimental-strip-types --test scripts/blog-search-flow.benchmark.mjs
+```

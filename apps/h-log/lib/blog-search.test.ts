@@ -248,7 +248,7 @@ describe("blog search contract", () => {
       searchRouteSource,
       /localKeywordOnlyEmbeddingAdapter|keyword-only|h-log-local/,
     );
-    assert.match(searchRouteSource, /loadStore:\s*loadPublicBlogContentStore/);
+    assert.match(searchRouteSource, /await publicBlogSearch\(/);
     assert.doesNotMatch(
       searchRouteSource,
       /await\s+loadPublicBlogContentStore\(\)/,

@@ -20,7 +20,10 @@ import {
   type BlogSearchUiSnapshot,
 } from "@/lib/blog-search-ui";
 
-export function BlogSearchPanel({ state, filters, children }: { state: BlogBrowseState; filters: ReactNode; children: ReactNode }) {
+// A history navigation can remount a cached RSC payload. Revalidate it through the API.
+const consumed = new WeakSet<BlogSearchHttpResponse>();
+
+export function BlogSearchPanel({ state, filters, children, initial }: { state: BlogBrowseState; filters: ReactNode; children: ReactNode; initial?: BlogSearchHttpResponse }) {
   const router = useRouter();
   const [query, setQuery] = useState(state.query);
   const [snapshot, setSnapshot] = useState<BlogSearchUiSnapshot>(() => createBlogSearchUiSnapshot({
@@ -35,6 +38,13 @@ export function BlogSearchPanel({ state, filters, children }: { state: BlogBrows
     const controller = new AbortController();
     async function search() {
       try {
+        if (initial && !consumed.has(initial) && attempt === 0) {
+          await Promise.resolve();
+          if (controller.signal.aborted) return;
+          consumed.add(initial);
+          setSnapshot(createBlogSearchUiSnapshot({ query: state.query, response: initial }));
+          return;
+        }
         const response = await fetch(href.replace("/blog?", "/api/search?"), {
           cache: "no-store", signal: controller.signal,
         });
@@ -48,7 +58,7 @@ export function BlogSearchPanel({ state, filters, children }: { state: BlogBrows
     }
     void search();
     return () => controller.abort();
-  }, [href, state.query, attempt]);
+  }, [href, state.query, attempt, initial]);
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

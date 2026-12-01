@@ -285,8 +285,8 @@
     },
     {
       "dir": "indexed-blog-search",
-      "status": "pending",
-      "summary": "2026-12-01 F4 Step 0 완료. 공개 키워드 검색의 정규화·후보 점수·순서, 선택적 trigram 인덱스와 재생성을 검증했다. F 트랙은 10개 완료·12개 대기다. 다음은 F4 Step 1 공개 검색 API·화면의 중복 조회 제거다."
+      "status": "completed",
+      "summary": "2026-12-02 F4 완료. 현재 공개 버전으로 검색 후보와 페이지 캐시를 검증하며 검색 화면에서 본문 전체를 중복 조회하지 않는다. F 트랙은 11개 완료·11개 대기다. 다음은 F5 Step 0 Brain 그래프 배치 재사용이다."
     },
     {
       "dir": "brain-performance",

@@ -1,34 +1,18 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
 import test from "node:test";
 import pg from "pg";
-import { createPostVersionContentFromMarkdown } from "../lib/blog-content-model.ts";
+import { corpus, aggregate, articles, source, savePerformanceCorpus } from "./blog-search-fixture.mjs";
 import { createPostgresBlogRepository } from "../lib/blog-postgres-repository.ts";
 import { searchPublishedBlogPosts } from "../lib/blog-search.ts";
 import { fingerprint, projectionContext } from "../lib/public-read-model.ts";
 import { runLocalProjection } from "../lib/public-read-rebuild.ts";
-import { readBlogSearchCandidates } from "../lib/public-blog-search.ts";
+import { readBlogSearchCandidates, projectedSearchPage } from "../lib/public-blog-search.ts";
+import { withBlogReadSnapshot } from "../lib/public-blog-projection.ts";
 import { runBlogMigrations } from "./blog-migrations.mjs";
 import { localDatabaseUrl } from "./public-read-rebuild.mjs";
 import { makeBlogFixture, statistics } from "./performance-fixtures.mjs";
 
-const corpus = JSON.parse(await readFile(new URL("./fixtures/blog-search-ko-v1.json", import.meta.url)));
-const stamp = corpus.reviewedOn + "T00:00:00.000Z";
-function aggregate({ id, version, title, body, tags }) {
-  const versionId = id + "-v" + version;
-  return {
-    post: { id, slug: id, title, description: title, articleMode: "document_analysis", status: "published",
-      currentVersionId: versionId, createdAt: stamp, updatedAt: stamp, publishedAt: stamp, unpublishedAt: null, retractedAt: null },
-    version: { ...createPostVersionContentFromMarkdown(body), id: versionId, postId: id, title, description: title,
-      versionNo: version, createdAt: stamp, createdBy: "admin", personaVersionId: null, researchPackId: null },
-    tags: tags.map((tag, i) => ({ id: id + "-tag-" + i, postId: id, tag, createdAt: stamp })),
-    sources: [], assets: [], publishJobs: [],
-  };
-}
-
-const articles = corpus.posts.map(aggregate);
-const source = { posts: articles.map(a => a.post), versions: articles.map(a => a.version), tags: articles.flatMap(a => a.tags), sources: [], assets: [] };
 function candidates(store, q) {
   return searchPublishedBlogPosts(store, { query: q, limit: store.posts.length })
     .map(({ postId, slug, keywordScore, score, tags }) => ({ postId, slug, keywordScore, score, tags }));
@@ -89,6 +73,21 @@ test("indexed candidates agree with the original and can be rebuilt after a vers
   const index = await pool.query("select to_regclass('public.public_blog_search_trgm') idx");
   assert.equal(index.rows[0].idx, "public_blog_search_trgm");
   const context = projectionContext();
+  const options = { query: "복구", tag: "postgres", page: 2, pageSize: 1 };
+  const readPage = previous => withBlogReadSnapshot(pool, client => projectedSearchPage(client, options, context, previous));
+  const page = await readPage();
+  assert.deepEqual(page.results.map(r => r.slug), ["restore"]);
+  assert.deepEqual(page.pagination, { currentPage: 2, pageSize: 1, totalItems: 2, totalPages: 2 });
+  assert.equal(page.hit, false);
+  assert.equal((await readPage(page.cache)).hit, true);
+  await pool.query("update posts set status='retracted' where id='restore'");
+  const after = await readPage(page.cache);
+  assert.equal(after.hit, false);
+  assert.deepEqual(after.results.map(r => r.slug), ["backup"]);
+  await pool.query("update posts set status='published' where id='restore'");
+  const recovered = await readPage();
+  assert.deepEqual(recovered.results, page.results);
+  await rebuild();
   const read = (query, tag, ctx = context) => readBlogSearchCandidates(pool, { query, tag }, ctx);
   for (const key of ["search", "searchNormalization", "tags"]) {
     const changed = projectionContext({}, { [key]: context.manifest[key] + 1 });
@@ -146,15 +145,7 @@ test("compare the candidate plan with and without the trigram index on the F1 co
   const pool = await searchDatabase(t);
   const store = makeBlogFixture(1000);
   store.posts[997].title += " 선별복원 WALArchive";
-  const repository = createPostgresBlogRepository(pool);
-  for (const post of store.posts) {
-    for (const version of store.versions.filter(v => v.postId === post.id)) {
-      await repository.savePost({ post: { ...post, currentVersionId: version.id }, version,
-        tags: store.tags.filter(t => t.postId === post.id), sources: store.sources.filter(s => s.postId === post.id),
-        assets: [], publishJobs: [] });
-    }
-  }
-  await pool.query("update posts set current_version_id=id||'-v1'");
+  await savePerformanceCorpus(pool, store);
   const context = projectionContext();
   const receipt = await runLocalProjection(pool, { command: "rebuild", kind: "all", confirmOwnedLocal: true, maxSeconds: 600 }, context);
   await pool.query("vacuum analyze public_read_entries");

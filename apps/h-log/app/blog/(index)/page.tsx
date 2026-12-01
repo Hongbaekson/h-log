@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import { Rss } from "lucide-react";
 
 import { BlogSearchPanel } from "@/components/blog/BlogSearchPanel";
@@ -13,6 +14,7 @@ import {
   formatPublicBlogDate,
 } from "@/lib/blog-public-presentation";
 import { loadPublicBlogIndex } from "@/lib/blog-public-source";
+import { loadSearchShell } from "@/lib/blog-search-service";
 import { withPageSocialMetadata } from "@/lib/page-social-metadata";
 
 export const dynamic = "force-dynamic";
@@ -41,8 +43,11 @@ export async function generateMetadata({ searchParams }: BlogPageProps): Promise
 export default async function BlogPage({ searchParams }: BlogPageProps) {
   const params = (await searchParams) ?? {};
   const state = parseBlogBrowseParams(params);
-  const index = await loadPublicBlogIndex(state.page, state.tag ?? undefined);
-  const series = !state.query && !state.tag && index.pagination.currentPage === 1
+  const index = state.query ? undefined : await loadPublicBlogIndex(state.page, state.tag ?? undefined);
+  const shell = index
+    ? { tags: index.tagCounts, initial: undefined }
+    : await loadSearchShell(state, (await headers()).get("x-real-ip")?.trim() || "local");
+  const series = index && !state.tag && index.pagination.currentPage === 1
     ? index.series : [];
 
   return (
@@ -76,9 +81,10 @@ export default async function BlogPage({ searchParams }: BlogPageProps) {
             <BlogSearchPanel
               key={buildBlogBrowseHref(state)}
               state={state}
-              filters={<BlogTopicFilters tags={index.tagCounts} state={state} />}
+              initial={shell.initial}
+              filters={<BlogTopicFilters tags={shell.tags} state={state} />}
             >
-            {!state.query && <div className="grid">
+            {index && <div className="grid">
               {index.posts.length === 0 ? (
                 <div className="border-y border-slate-700/80 py-10">
                   <h2 className="card-heading text-xl text-white wrap-anywhere">

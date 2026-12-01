@@ -502,7 +502,7 @@ function getSourceLinksForPost(
     });
 }
 
-function buildPublishedTagCounts(posts: readonly PublicBlogListItem[]): PublicBlogTagCount[] {
+export function buildPublishedTagCounts(posts: readonly Pick<PublicBlogListItem, "tags">[]): PublicBlogTagCount[] {
   const counts = new Map<string, number>();
 
   for (const post of posts) {

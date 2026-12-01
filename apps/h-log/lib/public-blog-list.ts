@@ -8,6 +8,15 @@ import { prepareBlogProjection, publicReadMode, withBlogReadSnapshot } from "./p
 
 export type PublicBlogList = PublicBlogIndex & { series: PublicBlogSeries[] };
 export { publicReadMode } from "./public-blog-projection.ts";
+const tagCountsSql = `select tag,count(*)::int count from visible
+  cross join lateral jsonb_array_elements_text(item->'tags') tag group by tag`;
+
+export async function projectedSearchTags(client: PoolClient, context: ProjectionContext) {
+  const projection = await prepareBlogProjection(client, context);
+  const { sql, args } = await projection.visible();
+  const { rows } = await client.query<{ tag: string; count: number }>(sql + " " + tagCountsSql, args);
+  return rows.sort((a,b) => b.count - a.count || a.tag.localeCompare(b.tag, "ko"));
+}
 async function projected(client: PoolClient, options: PublicBlogIndexOptions, context: ProjectionContext): Promise<PublicBlogList> {
   const projection = await prepareBlogProjection(client, context);
   const { sql, args } = await projection.visible();
@@ -20,8 +29,8 @@ async function projected(client: PoolClient, options: PublicBlogIndexOptions, co
   ) select total,pages,page,
     coalesce((select jsonb_agg(item order by listed_at desc,id) from
       (select * from filtered order by listed_at desc,id limit $6 offset (select (page-1)*$6 from paging)) shown),'[]') posts,
-    coalesce((select jsonb_agg(jsonb_build_object('tag',tag,'count',n)) from
-      (select tag,count(*)::int n from visible cross join lateral jsonb_array_elements_text(item->'tags') tag group by tag) tags),'[]') tags,
+    coalesce((select jsonb_agg(jsonb_build_object('tag',tag,'count',count)) from
+      (${tagCountsSql}) tags),'[]') tags,
     coalesce((select jsonb_agg(jsonb_build_object('slug',item->>'slug','href',item->>'href','title',item->>'title'))
       from visible where item->>'slug'=any($8::text[])),'[]') series
     from paging`,[...args,normalized.selectedTag,pageSize,page,publicBlogSeriesSlugs])).rows[0];

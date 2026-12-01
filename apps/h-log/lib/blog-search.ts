@@ -192,10 +192,16 @@ export type BlogSearchRuntimeState = {
   requestHistory: BlogSearchRequestHistoryEntry[];
 };
 
+export type SearchPageOptions = { query: string; tag?: string | null; page?: number; pageSize: number };
+export type SearchPageCache = {
+  key: string;
+  pagination: PublicBlogPagination;
+  matches: Pick<BlogSearchResult, "postId" | "slug" | "keywordScore" | "score">[];
+};
+export type SearchPageRead = Pick<BlogSearchApiResponse, "results" | "pagination"> & { cache?: SearchPageCache; hit: boolean };
+
 export type HandleBlogSearchApiRequestInput = {
   clientId: string;
-  embeddingAdapter?: BlogSearchEmbeddingAdapter;
-  loadStore: () => BlogContentStore | Promise<BlogContentStore>;
   policy?: Partial<BlogSearchApiPolicy>;
   query: string;
   tag?: string | null;
@@ -203,9 +209,18 @@ export type HandleBlogSearchApiRequestInput = {
   requestedAt?: number;
   state?: BlogSearchRuntimeState;
   usageLedger?: BlogUsageLedger;
-};
+} & ({
+  embeddingAdapter?: BlogSearchEmbeddingAdapter;
+  loadStore: () => BlogContentStore | Promise<BlogContentStore>;
+  loadPage?: never;
+} | {
+  loadPage: (options: SearchPageOptions, cached?: SearchPageCache) => Promise<SearchPageRead>;
+  loadStore?: never;
+  embeddingAdapter?: never;
+});
 
 type BlogSearchQueryCacheEntry = {
+  page?: SearchPageCache;
   expiresAt: number;
   vectorScores: readonly BlogSearchVectorScore[];
 };
@@ -420,7 +435,7 @@ export async function handleBlogSearchApiRequest(
     requestedAt,
   });
 
-  if (cached && assessment.reason === "cache_hit") {
+  if (!input.loadPage && cached && assessment.reason === "cache_hit") {
     const store = await input.loadStore();
     return {
       cached: true,
@@ -476,15 +491,18 @@ export async function handleBlogSearchApiRequest(
     await input.usageLedger.recordUsageEvent(usageEvent);
   }
 
-  const store = await input.loadStore();
+  const page: SearchPageRead = input.loadPage
+    ? await input.loadPage({ query: input.query, page: input.page, tag: input.tag, pageSize: policy.resultLimit }, cached?.page)
+    : { ...buildSearchPage(await input.loadStore(), input, policy.resultLimit, vectorScores), hit: false };
   const response: BlogSearchApiResponse = {
-    cached: false,
-    guardReason: assessment.reason,
-    ...buildSearchPage(store, input, policy.resultLimit, vectorScores),
+    cached: page.hit,
+    guardReason: page.hit ? "cache_hit" : "search_ready",
+    results: page.results,
+    pagination: page.pagination,
     status: "ok",
   };
 
-  state.requestHistory.push({
+  if (!cached) state.requestHistory.push({
     clientId: input.clientId,
     normalizedQuery: assessment.normalizedQuery,
     requestedAt,
@@ -495,7 +513,8 @@ export async function handleBlogSearchApiRequest(
     requestedAt,
   );
   state.queryCache.set(assessment.cacheKey, {
-    expiresAt: requestedAt + policy.queryCacheTtlMs,
+    expiresAt: cached?.expiresAt ?? requestedAt + policy.queryCacheTtlMs,
+    page: page.cache,
     vectorScores,
   });
   pruneBlogSearchCacheEntries(state.queryCache, requestedAt);
@@ -507,9 +526,9 @@ function emptySearchPagination(pageSize: number): PublicBlogPagination {
   return { currentPage: 1, pageSize: normalizeLimit(pageSize), totalItems: 0, totalPages: 1 };
 }
 
-function buildSearchPage(
+export function buildSearchPage(
   store: BlogContentStore,
-  input: HandleBlogSearchApiRequestInput,
+  input: Pick<SearchPageOptions, "query" | "tag" | "page">,
   limit: number,
   vectorScores: readonly BlogSearchVectorScore[],
 ): Pick<BlogSearchApiResponse, "results" | "pagination"> {
@@ -518,15 +537,18 @@ function buildSearchPage(
     query: input.query, vectorScores, limit: store.posts.length,
   }).filter((result) => !tag || result.tags.includes(tag));
   const pageSize = normalizeLimit(limit);
-  const totalPages = Math.max(1, Math.ceil(matches.length / pageSize));
+  const pagination = searchPagination(matches.length, input.page, pageSize);
+  const offset = (pagination.currentPage - 1) * pageSize;
+  return { results: matches.slice(offset, offset + pageSize), pagination };
+}
+
+export function searchPagination(totalItems: number, page: number | undefined, pageSize: number): PublicBlogPagination {
+  const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
   const currentPage = Math.min(
-    typeof input.page === "number" && Number.isSafeInteger(input.page) && input.page > 0 ? input.page : 1,
+    typeof page === "number" && Number.isSafeInteger(page) && page > 0 ? page : 1,
     totalPages,
   );
-  return {
-    results: matches.slice((currentPage - 1) * pageSize, currentPage * pageSize),
-    pagination: { currentPage, pageSize, totalItems: matches.length, totalPages },
-  };
+  return { currentPage, pageSize, totalItems, totalPages };
 }
 
 export function assessBlogSearchRequest(
@@ -862,6 +884,10 @@ function scoreKeywordMatch(
     .filter((tag) => tag.postId === entry.post.id)
     .map((tag) => tag.tag);
   const document = blogSearchDocument(entry, tags);
+  return scoreBlogSearchDocument(document, tokens);
+}
+
+export function scoreBlogSearchDocument(document: ReturnType<typeof blogSearchDocument>, tokens: string[]) {
   const matchedTokenCount = tokens.filter((token) => document.text.includes(token)
     || document.tags.includes(normalizeSearchQuery(normalizeBlogTag(token)))).length;
 

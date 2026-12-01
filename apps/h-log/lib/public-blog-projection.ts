@@ -4,7 +4,7 @@ import { blogListArtifact, canonicalJson, fingerprint, PUBLIC_READ_LIMITS, type 
 import { readProjectionSource, sourceSize } from "./public-read-source.ts";
 import { findCurrentProjection, withPublicReadSnapshot } from "./public-read-transaction.ts";
 
-type Override = { id: string; result: "ready" | "excluded"; item: PublicBlogListItem | null; detail: Omit<PublicBlogPost, "markdown" | "contentHtml"> | null };
+type Override = { id: string; result: "ready" | "excluded"; item: PublicBlogListItem | null; detail: Omit<PublicBlogPost, "markdown" | "contentHtml"> | null; search: { text: string; tags: string[] } | null };
 const flights = new Map<string, Promise<Override>>();
 let computing = 0;
 let readers = 0;
@@ -60,7 +60,8 @@ export async function prepareBlogProjection(client: PoolClient, context: Project
         if (!locked) throw new Error("projection_busy");
         const value = await readProjectionSource(client,key,context,size);
         return { id: row.id, result: value.result, item: blogListArtifact(value),
-          detail: value.payload && "detail" in value.payload ? value.payload.detail : null };
+          detail: value.payload && "detail" in value.payload ? value.payload.detail : null,
+          search: value.payload && "detail" in value.payload ? value.payload.search : null };
       })().finally(() => { computing--; });
       flights.set(flightKey,flight);
     }
@@ -98,7 +99,7 @@ export async function prepareBlogProjection(client: PoolClient, context: Project
       publicationDate: row.published_at?.toISOString() ?? null };
   }
 
-  return { visible, detail };
+  return { visible, detail, recover, state, compatible };
 }
 
 const visibleSql = candidates + `, replacements as (
