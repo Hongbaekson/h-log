@@ -134,6 +134,8 @@ ADR-039와 [PDF 계약](RESUME_PDF_CONTRACT.md)에 따라 `/admin/resume` page·
 
 `BrainScene`은 Next dynamic import(ssr:false)로 native WebGL renderer를 불러온다. `lib/brain-layout.ts`는 `d3-force-3d`의 고정 tick 계산을 공개 노드/관계 복사본에 적용한다. 브레인은 관계 기반 3D 배치와 데이터 크기 기반 원근 카메라를 사용하며 나머지 자유/주제별/유형별 계층/실제 정리일 배치는 z=0 평면이다. 3D의 회전·발광점과 2D의 화면 이동·단색 원·노드 drag를 구분한다. 필터는 일치 기록과 그 사이의 관계만 표시한다. WebGL canvas와 2D label canvas, 키보드용 투영 버튼을 유지하고 라벨 겹침을 피한다. 확대/pinch, 전체 보기, 다시 정렬과 직접 연결 강조를 지원한다. 해제 시 listener/observer/RAF/shader/program/buffer를 정리하며 숨긴 tab에서는 animation을 중지한다. 움직임 줄이기/정지와 WebGL 실패 목록 대체를 유지한다. 원본 데이터 fetch, Three.js/SVG/bloom 복제나 새 서버 계층은 없다.
 
+`BrainExplorer`는 공개 그래프마다 검색 문자열과 필터 개수를 준비한다. `BrainScene`은 순서가 있는 노드·연결 입력, 배치, 간격, 알고리즘 버전으로 좌표를 재사용한다. 장면 수명 동안 키와 좌표 배열을 최대 24개·2 MiB까지 보관하고, 표시할 때 현재 공개 노드와 결합한다. [배치 재사용 검증](../../../phases/brain-performance/step0.md)
+
 검색·주제/태그·종류/관계·근거·렌즈·배치·색상·간격·라벨·보기·선택은 URL search params로 복원한다. 검색은 sidebar 안에 있고 hover preview는 graph 하단 중앙, 선택 본문은 우측 하단 520px 패널이다. 모바일도 graph를 기본으로 하며 native dialog로 필터/본문 focus와 Escape 닫기를 제공한다. 필터 밖 연결을 선택하면 필터를 해제한다. `BrainExplorer`의 `MemoryNote`와 개별 페이지의 `BrainNote`는 같은 DTO의 본문·근거 수준·연결 이유·출처를 각 화면의 스타일로 렌더링한다.
 
 `lib/brain-server.ts`의 `loadPublicBrain`이 그래프·상세·사이트맵의 공개 조회를 통합한다. 기본값은 위 카탈로그이며 `HLOG_BRAIN_DATABASE_ENABLED=1`일 때만 DB의 승인된 공개 사본을 더한다. 카탈로그를 DB로 복사하지 않는다. 없는/비공개 slug는 404다. Brain은 Blog repository나 자동 발행 source를 대체하지 않는다. sitemap은 기존 published Blog 로딩 뒤 Brain 공개 경로를 합치므로 여전히 DB가 필요하다. DB Brain을 켜면 sitemap은 no-store를 사용하고, 공개 page도 요청마다 현재 공개 상태를 읽는다. DB 오류를 과거 공개 데이터로 대체하지 않는다.

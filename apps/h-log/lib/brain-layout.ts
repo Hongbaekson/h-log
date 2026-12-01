@@ -13,23 +13,47 @@ function hash(value: string) {
 }
 export function brainUnit(id: string, salt: number) { return (hash(`${id}.${salt}`) % 10000) / 10000; }
 
-export function layoutBrainGraph(graph: BrainGraph, layout: BrainLayout, spread: number): PositionedBrainNode[] {
-  if (!graph.nodes.length) return [];
+export function prepareBrainLayout(graph: BrainGraph) {
+  const degrees = new Map<string, number>();
+  for (const { from, to } of graph.edges) {
+    degrees.set(from, (degrees.get(from) ?? 0) + 1);
+    if (from !== to) degrees.set(to, (degrees.get(to) ?? 0) + 1);
+  }
+  // Order affects both d3's ticks and the positions of notes recorded on the same day.
+  const fingerprint = JSON.stringify([
+    graph.nodes.map(({ id, kind, topic, recordedAt }) => [id, kind, topic, recordedAt]),
+    graph.edges.map(({ from, to, relation }) => [from, to, relation]),
+  ]);
+  return { graph, degrees, fingerprint };
+}
+
+type LayoutInput = ReturnType<typeof prepareBrainLayout>;
+
+function coordinates(graph: BrainGraph, layout: BrainLayout, spread: number) {
+  const positions = new Float64Array(graph.nodes.length * 3);
+  if (!graph.nodes.length) return positions;
   const kinds = Object.keys(brainKindLabels);
   const topics = Object.keys(brainTopics);
-  const dates = [...new Set(graph.nodes.map(node => node.recordedAt))].sort();
-  type LayoutNode = BrainNode & SimulationNode;
+  type LayoutNode = Pick<BrainNode, "id" | "kind" | "topic" | "recordedAt"> & SimulationNode;
   // d3 mutates nodes and resolves link endpoints in place; keep those copies local.
-  const nodes: LayoutNode[] = graph.nodes.map(node => ({ ...node }));
-  const links = graph.edges.map(edge => ({ source: edge.from, target: edge.to }));
+  const nodes: LayoutNode[] = graph.nodes.map(({ id, kind, topic, recordedAt }) => ({ id, kind, topic, recordedAt }));
   if (layout === "timeline") {
+    const groups = new Map<string, LayoutNode[]>();
     for (const node of nodes) {
-      const group = nodes.filter(item => item.recordedAt === node.recordedAt);
-      node.x = (dates.indexOf(node.recordedAt) - (dates.length - 1) / 2) * 220;
-      node.y = (group.indexOf(node) - (group.length - 1) / 2) * 45;
+      const group = groups.get(node.recordedAt);
+      if (group) group.push(node);
+      else groups.set(node.recordedAt, [node]);
     }
+    [...groups.keys()].sort().forEach((date, column) => {
+      const group = groups.get(date)!;
+      group.forEach((node, row) => {
+        node.x = (column - (groups.size - 1) / 2) * 220;
+        node.y = (row - (group.length - 1) / 2) * 45;
+      });
+    });
   } else {
     const brain = layout === "brain";
+    const links = graph.edges.map(edge => ({ source: edge.from, target: edge.to }));
     const simulation = forceSimulation(nodes, brain ? 3 : 2).stop()
       .force("link", forceLink<LayoutNode>(links).id(node => node.id).distance(brain ? 30 * spread : 70).strength(brain ? .5 : .35))
       .force("charge", forceManyBody<LayoutNode>().strength(brain ? -60 * spread : layout === "free" ? -220 : -130))
@@ -45,15 +69,60 @@ export function layoutBrainGraph(graph: BrainGraph, layout: BrainLayout, spread:
     // The fixed d3 random source and tick count make reset and reduced motion stable.
     simulation.tick(250);
   }
-  return graph.nodes.map((node, index) => {
-    const p = nodes[index], scale = layout === "brain" ? 1 : spread;
-    return { ...node, x: p.x! * scale, y: p.y! * scale, z: layout === "brain" ? p.z! : 0,
-      degree: graph.edges.filter(edge => edge.from === node.id || edge.to === node.id).length };
+  const scale = layout === "brain" ? 1 : spread;
+  nodes.forEach((node, i) => {
+    positions[i*3] = node.x! * scale;
+    positions[i*3+1] = node.y! * scale;
+    positions[i*3+2] = layout === "brain" ? node.z! : 0;
   });
+  return positions;
 }
 
-export function filterBrainGraph(graph: BrainGraph, filters: BrainFilters): BrainGraph {
-  const nodes = searchBrainNodes(graph, filters).filter(node =>
+function positionNodes({ graph, degrees }: LayoutInput, positions: Float64Array): PositionedBrainNode[] {
+  return graph.nodes.map((node, i) => ({ ...node, x: positions[i*3], y: positions[i*3+1], z: positions[i*3+2],
+    degree: degrees.get(node.id) ?? 0 }));
+}
+
+export function layoutBrainGraph(graph: BrainGraph, layout: BrainLayout, spread: number) {
+  return positionNodes(prepareBrainLayout(graph), coordinates(graph, layout, spread));
+}
+
+// One scene owns these entries. Only coordinate arrays and their exact input keys are retained.
+export function createBrainLayoutCache(maxEntries = 24, maxBytes = 2 * 1024 * 1024) {
+  const entries = new Map<string, Float64Array>();
+  let bytes = 0, computations = 0;
+  const entryBytes = (key: string, value: Float64Array) => key.length * 2 + value.byteLength;
+  return {
+    get size() { return entries.size; },
+    get bytes() { return bytes; },
+    get computations() { return computations; },
+    layout(input: LayoutInput, layout: BrainLayout, spread: number) {
+      const key = `v1|${layout}|${spread}|${input.fingerprint}`;
+      let value = entries.get(key);
+      if (value) {
+        entries.delete(key);
+        entries.set(key, value);
+      } else {
+        value = coordinates(input.graph, layout, spread);
+        computations++;
+        const size = entryBytes(key, value);
+        if (maxEntries > 0 && size <= maxBytes) {
+          while (entries.size >= maxEntries || bytes + size > maxBytes) {
+            const [oldKey, oldValue] = entries.entries().next().value!;
+            entries.delete(oldKey);
+            bytes -= entryBytes(oldKey, oldValue);
+          }
+          entries.set(key, value);
+          bytes += size;
+        }
+      }
+      return positionNodes(input, value);
+    },
+  };
+}
+
+export function filterBrainGraph(graph: BrainGraph, filters: BrainFilters, text?: ReadonlyMap<BrainNode, string>): BrainGraph {
+  const nodes = searchBrainNodes(graph, filters, text).filter(node =>
     (!filters.tag || node.tags.includes(filters.tag)) &&
     (!filters.kinds?.length || filters.kinds.includes(node.kind)) &&
     (!filters.basis || node.basis === filters.basis));

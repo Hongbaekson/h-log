@@ -5,7 +5,8 @@
     {
       "step": 0,
       "name": "reusable-graph-layouts",
-      "status": "pending"
+      "status": "completed",
+      "summary": "2026-12-02 다섯 배치의 좌표와 검색 인덱스를 재사용한다. 전체·필터 그래프의 좌표 30조합이 이전 커밋과 일치했고, 1,000노드 반복 검색의 입력 지연 중앙값은 1,187ms에서 26ms로 줄었다."
     },
     {
       "step": 1,

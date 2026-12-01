@@ -1,5 +1,7 @@
 # Implementation Plan: H-Log Harness Baseline
 
+2026-12-02 F5 Step 0 완료. Brain에서 같은 그래프 배치로 돌아가면 저장한 좌표를 복원하고 검색어 변경은 목록과 키보드 선택에 즉시 반영한다. 다음은 F5 Step 1의 최초 배치 계산 Worker 분리다. [좌표 동등성·입력 지연 검증](../../../phases/brain-performance/step0.md) · [다음 단계](../../../phases/brain-performance/step1.md)
+
 2026-12-02 F4 Step 1 완료. 검색 화면과 API의 본문 중복 조회를 제거하고 공개 버전 교체·철회 직후의 캐시 동작을 검증했다. 글 1,000개, 동시 요청 8개에서 미적중·적중 모두 F1 예산을 충족했다. 다음은 F5 Step 0 Brain 그래프 배치 재사용이다. [검색 검증과 측정값](../../../phases/indexed-blog-search/step1.md) · [F5 Step 0](../../../phases/brain-performance/step0.md)
 
 2026-12-01 F4 Step 0 완료. 합성 공개 글 1,000개에서 PostgreSQL 검색 후보를 기존 키워드 함수와 대조하고, 두 글자 검색의 순차 검색 비용을 측정했다. 다음은 F4 Step 1의 검색 API·화면 단일 조회와 캐시 검증이다. [Step 0 결과](../../../phases/indexed-blog-search/step0.md) · [Step 1 범위](../../../phases/indexed-blog-search/step1.md)

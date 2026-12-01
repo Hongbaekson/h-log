@@ -6,7 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { ArrowLeft, Menu, RotateCcw, Search, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { BrainSceneHandle } from "./BrainScene";
-import { brainBasisLabels, brainKindColors, brainKindLabels, brainRelationLabels, brainTopics, findBrainNode, type BrainGraph, type BrainKind, type BrainNode, type BrainRelation, type BrainTopic } from "@/lib/brain";
+import { brainBasisLabels, brainKindColors, brainKindLabels, brainRelationLabels, brainTopics, findBrainNode, indexBrainGraph, type BrainGraph, type BrainKind, type BrainNode, type BrainRelation, type BrainTopic } from "@/lib/brain";
 import { filterBrainGraph, type BrainLayout } from "@/lib/brain-layout";
 import { sortBrainNodes, type BrainOrder } from "@/lib/brain-curation";
 
@@ -100,13 +100,9 @@ export function BrainExplorer({ graph }: { graph: BrainGraph }) {
   const view = params.get("view") === "list" || unavailable ? "list" : "graph";
   const order: BrainOrder = params.get("order") === "event" ? "event" : params.get("order") === "recorded" ? "recorded" : "recent";
   const selected = findBrainNode(graph, params.get("note") ?? "");
-  const preview = view === "graph" && !filtersOpen && hovered !== selected?.id ? findBrainNode(graph, hovered ?? "") : undefined;
-  const results = useMemo(() => filterBrainGraph(graph, {query, topic, tag, kinds:kind && kind !== "all" ? kind.split(",") : [], relations:relation ? relation.split(",") : [], basis}), [graph, query, topic, tag, kind, relation, basis]);
-  const tags = useMemo(() => {
-    const counts = new Map<string, number>();
-    graph.nodes.forEach(node => node.tags.forEach(value => counts.set(value, (counts.get(value) ?? 0) + 1)));
-    return [...counts].sort((a,b) => b[1] - a[1]).slice(0, 8);
-  }, [graph]);
+  const index = useMemo(() => indexBrainGraph(graph), [graph]);
+  const results = useMemo(() => filterBrainGraph(graph, {query, topic, tag, kinds:kind && kind !== "all" ? kind.split(",") : [], relations:relation ? relation.split(",") : [], basis}, index.text), [graph, index, query, topic, tag, kind, relation, basis]);
+  const preview = view === "graph" && !filtersOpen && hovered && hovered !== selected?.id ? findBrainNode(results, hovered) : undefined;
   const filtered = Boolean(query || topic !== "all" || tag || kind || relation || basis);
   useEffect(() => { if (selected) { readerRef.current?.focus({preventScroll:true}); readerRef.current?.querySelector(".mem-detail-scroll")?.scrollTo(0,0); } }, [selected]);
   useEffect(() => {
@@ -129,8 +125,10 @@ export function BrainExplorer({ graph }: { graph: BrainGraph }) {
     setHovered(null);
   }
   function clearFilters() { update({q:null,topic:null,tag:null,kind:null,relation:null,basis:null,lens:null,note:null}); }
-  function select(id: string | null) {
-    update({note:id, ...((id && !results.nodes.some(node => node.id === id)) ? {q:null,topic:null,tag:null,kind:null,relation:null,basis:null,lens:null} : {})});
+  function select(id: string | null, revealRelated = false) {
+    const outside = id && !results.nodes.some(node => node.id === id);
+    if (outside && !revealRelated) return;
+    update({note:id, ...(outside ? {q:null,topic:null,tag:null,kind:null,relation:null,basis:null,lens:null} : {})});
     setFiltersOpen(false);
   }
   function toggle(key: "kind" | "relation", value: string) {
@@ -150,16 +148,16 @@ export function BrainExplorer({ graph }: { graph: BrainGraph }) {
       <div><div className="mem-eyebrow">지식 그래프</div><Title className="mem-title">Second Brain</Title><div className="mem-counts"><span><strong>{graph.nodes.length}</strong> 노드</span><span>·</span><span><strong>{graph.edges.length}</strong> 엣지</span></div></div>
       <div className="mem-rule" />
       <section className="mem-section"><div className="mem-section-title">렌즈</div><div className="mem-chipset mem-lenses">{[["all","전체"],["topics","토픽별"],["connections","연결별"],["thoughts","생각별"],["basis","기록 vs 내 생각"]].map(([value,label]) => <Chip key={value} active={lens === value} onClick={() => chooseLens(value)}>{label}</Chip>)}</div>
-        {lens === "basis" && <div className="mem-chipset mem-status">{Object.entries(brainBasisLabels).map(([value,description]) => <Chip key={value} active={basis === value} count={graph.nodes.filter(node => node.basis === value).length} onClick={() => update({basis:basis === value ? null : value,note:null})}>{description.label}</Chip>)}</div>}
+        {lens === "basis" && <div className="mem-chipset mem-status">{Object.entries(brainBasisLabels).map(([value,description]) => <Chip key={value} active={basis === value} count={index.bases.get(value) ?? 0} onClick={() => update({basis:basis === value ? null : value,note:null})}>{description.label}</Chip>)}</div>}
       </section>
       <div className="mem-rule" />
       <section className="mem-section"><div className="mem-section-title">주제 · 태그로 보기</div>
-        <div className="mem-mini">태그</div><div className="mem-chipset"><Chip active={!tag} count={graph.nodes.length} onClick={() => update({tag:null,note:null})}>전체</Chip>{tags.map(([value,count]) => <Chip key={value} active={tag === value} count={count} onClick={() => update({tag:tag === value ? null : value,note:null})}>{value}</Chip>)}</div>
-        <div className="mem-mini">토픽</div><div className="mem-chipset"><Chip active={topic === "all"} count={graph.nodes.length} onClick={() => update({topic:null,note:null})}>전체</Chip>{(Object.keys(brainTopics) as BrainTopic[]).map(value => <Chip key={value} active={topic === value} count={graph.nodes.filter(node => node.topic === value).length} onClick={() => update({topic:topic === value ? null : value,note:null})}>{brainTopics[value].label}</Chip>)}</div>
+        <div className="mem-mini">태그</div><div className="mem-chipset"><Chip active={!tag} count={graph.nodes.length} onClick={() => update({tag:null,note:null})}>전체</Chip>{index.tags.map(([value,count]) => <Chip key={value} active={tag === value} count={count} onClick={() => update({tag:tag === value ? null : value,note:null})}>{value}</Chip>)}</div>
+        <div className="mem-mini">토픽</div><div className="mem-chipset"><Chip active={topic === "all"} count={graph.nodes.length} onClick={() => update({topic:null,note:null})}>전체</Chip>{(Object.keys(brainTopics) as BrainTopic[]).map(value => <Chip key={value} active={topic === value} count={index.topics.get(value) ?? 0} onClick={() => update({topic:topic === value ? null : value,note:null})}>{brainTopics[value].label}</Chip>)}</div>
       </section>
       <div className="mem-rule" />
-      <section className="mem-section"><div className="mem-section-title">노드 유형</div><div className="mem-type-list">{(Object.keys(brainKindLabels) as BrainKind[]).map(value => <Chip key={value} active={kind.split(",").includes(value)} count={graph.nodes.filter(node => node.kind === value).length} onClick={() => toggle("kind",value)}><i aria-hidden="true" className="mem-type-dot" style={{background:brainKindColors[value]}} />{brainKindLabels[value]}</Chip>)}</div></section>
-      <section className="mem-section mem-relations"><div className="mem-section-title">엣지 유형</div><div className="mem-type-list"><Chip active={!relation} count={graph.edges.length} onClick={() => update({relation:null,note:null})}><i aria-hidden="true" className="mem-relation-line" />전체</Chip>{(Object.keys(brainRelationLabels) as BrainRelation[]).map(value => <Chip key={value} active={relation.split(",").includes(value)} count={graph.edges.filter(edge => edge.relation === value).length} onClick={() => toggle("relation",value)}><i aria-hidden="true" className={`mem-relation-line mem-relation-${value}`} />{brainRelationLabels[value]}</Chip>)}</div></section>
+      <section className="mem-section"><div className="mem-section-title">노드 유형</div><div className="mem-type-list">{(Object.keys(brainKindLabels) as BrainKind[]).map(value => <Chip key={value} active={kind.split(",").includes(value)} count={index.kinds.get(value) ?? 0} onClick={() => toggle("kind",value)}><i aria-hidden="true" className="mem-type-dot" style={{background:brainKindColors[value]}} />{brainKindLabels[value]}</Chip>)}</div></section>
+      <section className="mem-section mem-relations"><div className="mem-section-title">엣지 유형</div><div className="mem-type-list"><Chip active={!relation} count={graph.edges.length} onClick={() => update({relation:null,note:null})}><i aria-hidden="true" className="mem-relation-line" />전체</Chip>{(Object.keys(brainRelationLabels) as BrainRelation[]).map(value => <Chip key={value} active={relation.split(",").includes(value)} count={index.relations.get(value) ?? 0} onClick={() => toggle("relation",value)}><i aria-hidden="true" className={`mem-relation-line mem-relation-${value}`} />{brainRelationLabels[value]}</Chip>)}</div></section>
       <section className="mem-section mem-layout-section"><div className="mem-section-title">브레인</div><div className="mem-control mem-layouts" aria-label="배치">{(Object.keys(layouts) as BrainLayout[]).map(value => <button key={value} type="button" className={layout === value ? "active" : ""} aria-pressed={layout === value} data-layout={value} onClick={() => update({layout:value,view:null})}>{layouts[value]}</button>)}</div></section>
       <section className="mem-section"><div className="mem-section-title">색상 기준</div><div className="mem-control" aria-label="색상 기준">{[["kind","유형"],["topic","분야"]].map(([value,label]) => <button key={value} type="button" className={color === value ? "active" : ""} aria-pressed={color === value} onClick={() => update({color:value})}>{label}</button>)}</div></section>
       <section className="mem-section"><div className="mem-section-title">노드 간격</div><div className="mem-control" aria-label="노드 간격">{[["compact","좁게",.72],["normal","보통",1],["wide","넓게",1.34]].map(([value,label,factor]) => <button key={value} type="button" className={spread === factor ? "active" : ""} aria-pressed={spread === factor} onClick={() => update({spacing:String(value)})}>{label}</button>)}</div></section>
@@ -178,7 +176,7 @@ export function BrainExplorer({ graph }: { graph: BrainGraph }) {
   return <div className="mem-app" data-layout={layout}>
     {sidebar()}
     <section className="mem-stage" data-reader={selected ? "open" : "closed"} aria-label="Second Brain 그래프">
-      {view === "graph" && <BrainScene graph={graph} matches={results} selectedId={selected?.id ?? null} layout={layout} spread={spread} color={color} labels={labels} paused={paused} apiRef={api} onSelect={select} onHover={setHovered} onUnavailable={() => setUnavailable(true)} />}
+      {view === "graph" && <BrainScene graph={graph} query={query} matches={results} selectedId={selected?.id ?? null} layout={layout} spread={spread} color={color} labels={labels} paused={paused} apiRef={api} onSelect={select} onHover={setHovered} onUnavailable={() => setUnavailable(true)} />}
       <button className="mem-round mem-menu" type="button" aria-label="필터 열기" aria-expanded={filtersOpen} onClick={() => setFiltersOpen(true)}><Menu size={16} /></button>
       <div className="mem-search-area" role="search" aria-label="Second Brain 검색">
         <label className="mem-search-shell"><Search size={16} strokeWidth={1.5} aria-hidden="true" /><input ref={searchRef} className="mem-search" type="search" value={query} aria-label="기록 검색" aria-keyshortcuts="/" placeholder="Second Brain에서 생각, 해결 방법 검색" onChange={event => update({q:event.target.value,note:null},true)} onKeyDown={event => { if (event.key === "Enter" && results.nodes[0]) select(results.nodes[0].id); }} /><span className="mem-key" aria-hidden="true">/</span></label>
@@ -192,7 +190,7 @@ export function BrainExplorer({ graph }: { graph: BrainGraph }) {
       }}><strong>{node.title}</strong><small>{brainKindLabels[node.kind]} · {brainTopics[node.topic].label}</small><small>정리일 {node.recordedAt}{node.occurredOn ? ` · 사건 ${node.occurredOn}` : ""}</small><small>{node.summary}</small></a>)}</div></section>}
       {!results.nodes.length && <div className="mem-empty"><p>이 조건에 맞는 기록이 없습니다.</p><Chip active={false} onClick={clearFilters}>필터 초기화</Chip></div>}
       {preview && <section className="mem-preview" aria-live="polite"><div className="mem-preview-kicker">{brainKindLabels[preview.kind]}</div><h3>{preview.title}</h3><p>{preview.summary.length > 128 ? `${preview.summary.slice(0,125)}…` : preview.summary}</p><small>클릭하시면 본문이 열립니다.</small></section>}
-      {selected && <MemoryDialog type="reader" onClose={() => select(null)}><div ref={readerRef} className="mem-detail-content" tabIndex={-1}><MemoryNote node={selected} graph={graph} select={select} onClose={() => select(null)} /></div></MemoryDialog>}
+      {selected && <MemoryDialog type="reader" onClose={() => select(null)}><div ref={readerRef} className="mem-detail-content" tabIndex={-1}><MemoryNote node={selected} graph={graph} select={id => select(id, true)} onClose={() => select(null)} /></div></MemoryDialog>}
     </section>
     {filtersOpen && <MemoryDialog type="filters" onClose={() => setFiltersOpen(false)}>{sidebar(true)}</MemoryDialog>}
   </div>;

@@ -2,11 +2,11 @@
 
 import { useEffect, useRef, type RefObject } from "react";
 import { brainKindColors, brainTopics, type BrainGraph } from "@/lib/brain";
-import { brainUnit, layoutBrainGraph, type BrainLayout, type PositionedBrainNode } from "@/lib/brain-layout";
+import { brainUnit, createBrainLayoutCache, prepareBrainLayout, type BrainLayout, type PositionedBrainNode } from "@/lib/brain-layout";
 
 export type BrainSceneHandle = { reset: () => void; fit: () => void; zoom: (factor: number) => void };
 type Props = {
-  graph: BrainGraph; matches: BrainGraph; selectedId: string | null; layout: BrainLayout;
+  graph: BrainGraph; matches: BrainGraph; query: string; selectedId: string | null; layout: BrainLayout;
   spread: number; color: "kind" | "topic"; labels: boolean; paused: boolean;
   apiRef: RefObject<BrainSceneHandle | null>; onSelect: (id: string | null) => void;
   onHover: (id: string | null) => void; onUnavailable: () => void;
@@ -120,7 +120,20 @@ export default function BrainScene(props: Props) {
   const live = useRef(props);
   const refresh = useRef<(() => void) | null>(null);
   useEffect(() => { live.current = props; refresh.current?.(); });
-  const { graph, apiRef } = props;
+  const { graph, matches, query, apiRef } = props;
+  const sceneMatches = useRef(matches);
+  const lastFilter = useRef({ graph, query });
+  useEffect(() => {
+    const typing = graph === lastFilter.current.graph && query !== lastFilter.current.query;
+    lastFilter.current = { graph, query };
+    function applyMatches() { sceneMatches.current = matches; refresh.current?.(); }
+    // The results and keyboard selection already reflect this keystroke. Only defer the canvas.
+    if (typing && query && matches.nodes.length) {
+      const timer = window.setTimeout(applyMatches, 80);
+      return () => window.clearTimeout(timer);
+    }
+    applyMatches();
+  }, [graph, matches, query]);
 
   useEffect(() => {
     const canvas = canvasRef.current!, labelCanvas = labelsRef.current!, targets = targetsRef.current!;
@@ -134,7 +147,9 @@ export default function BrainScene(props: Props) {
     const font = getComputedStyle(canvas).fontFamily;
     let nodes: SceneNode[] = [], byId = new Map<string,SceneNode>();
     let projected = new Map<string,Point>();
-    let previousGraph: BrainGraph | null = null, previousLayout = "", previousSpread = 0;
+    const layouts = createBrainLayoutCache();
+    let input: ReturnType<typeof prepareBrainLayout> | undefined;
+    let previousLayout = "", previousSpread = 0, resetRequested = false;
     let hovered: string | null = null, frame = 0, disposed = false, lastFrame = 0;
     const state = {width:1,height:1,dpr:1,zoom:1,targetZoom:1,rotX:Math.atan2(.2,1.5),rotY:0,panX:0,panY:0,now:0};
     let graphRadius=1, cameraDistance=1;
@@ -156,10 +171,13 @@ export default function BrainScene(props: Props) {
       if (id === hovered) return;
       hovered = id; live.current.onHover(id); requestDraw();
     }
-    function syncLayout(force = false) {
+    function syncLayout() {
       const options = live.current;
-      if (!force && previousGraph === options.matches && previousLayout === options.layout && previousSpread === options.spread) return;
-      nodes = layoutBrainGraph(options.matches,options.layout,options.spread).map(node => ({...node,
+      const matches = sceneMatches.current;
+      if (!resetRequested && input?.graph === matches && previousLayout === options.layout && previousSpread === options.spread) return;
+      if (input?.graph !== matches) input = prepareBrainLayout(matches);
+      resetRequested = false;
+      nodes = layouts.layout(input,options.layout,options.spread).map(node => ({...node,
         radius:node.kind === "reflection" ? 12 : node.kind === "solution" ? 9 : 7.5,
         floatPhase:brainUnit(node.id,8)*Math.PI*2,floatAmp:0,floatSpeed:.78+brainUnit(node.id,10)*.44,
       }));
@@ -169,7 +187,7 @@ export default function BrainScene(props: Props) {
       nodes.forEach(node=>{node.floatAmp=.013*graphRadius*(node.kind === "reflection" ? .5 : 1);});
       if (previousLayout !== options.layout) Object.assign(state,{zoom:1,targetZoom:1,rotX:Math.atan2(.2,1.5),rotY:0,panX:0,panY:0});
       byId = new Map(nodes.map(node => [node.id,node]));
-      previousGraph = options.matches; previousLayout = options.layout; previousSpread = options.spread;
+      previousLayout = options.layout; previousSpread = options.spread;
       buttons.forEach(button => { button.hidden = true; });
       setHover(null);
     }
@@ -183,7 +201,7 @@ export default function BrainScene(props: Props) {
       }
       const view = viewMatrix();
       projected = new Map(nodes.map(node => [node.id,project(node,view)]));
-      options.matches.edges.forEach(edge => {
+      sceneMatches.current.edges.forEach(edge => {
         const a=projected.get(edge.from)!, b=projected.get(edge.to)!;
         if (!a.scale || !b.scale) return;
         const active=[edge.from,edge.to].includes(selected ?? "") || [edge.from,edge.to].includes(hovered ?? "");
@@ -262,7 +280,8 @@ export default function BrainScene(props: Props) {
     }
     function zoom(factor: number) { state.targetZoom=Math.max(.18,Math.min(2.8,state.targetZoom*factor)); requestDraw(); }
     function reset() {
-      syncLayout(true);
+      sceneMatches.current = live.current.matches;
+      resetRequested = true;
       Object.assign(state,{zoom:1,targetZoom:1,rotX:Math.atan2(.2,1.5),rotY:0,panX:0,panY:0});
       requestDraw();
     }
@@ -359,7 +378,7 @@ export default function BrainScene(props: Props) {
     reducedMotion.addEventListener("change",requestDraw); document.addEventListener("visibilitychange",visibilityChanged);
     const observer=new ResizeObserver(resize); observer.observe(canvas);
     refresh.current=requestDraw; apiRef.current={reset,fit,zoom};
-    syncLayout(); resize();
+    resize();
     return () => {
       disposed=true; cancelAnimationFrame(frame); observer.disconnect(); refresh.current=null; apiRef.current=null;
       canvas.removeEventListener("pointerdown",pointerDown); canvas.removeEventListener("pointermove",pointerMove);

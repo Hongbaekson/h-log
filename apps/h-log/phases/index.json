@@ -291,7 +291,7 @@
     {
       "dir": "brain-performance",
       "status": "pending",
-      "summary": "2026-11-06: F5 plan registered with 4 pending steps for Brain 계산과 초기 전송량. Execution starts from its documented prerequisites in PERFORMANCE_REBUILD_PLAN.md. Original data, selected public versions, privacy and measured recovery are acceptance criteria."
+      "summary": "2026-12-02 F5 Step 0 완료. 다섯 배치의 좌표 재사용과 검색 입력 지연을 검증했다. F 트랙은 12개 완료·10개 대기다. 다음은 F5 Step 1 그래프 배치 계산의 Worker 분리다."
     },
     {
       "dir": "owner-asset-performance",

@@ -83,14 +83,35 @@ export function selectPublicBrain(catalog: BrainCatalog): BrainGraph {
   return { nodes, edges };
 }
 
-export function searchBrainNodes(graph: BrainGraph, search: BrainSearch): BrainNode[] {
+function searchText(node: BrainNode) {
+  return [node.title, node.summary, ...node.tags, ...node.questions,
+    ...node.sections.flatMap(section => [section.heading, ...section.paragraphs]),
+  ].join(" ").normalize("NFKC").toLowerCase();
+}
+
+export function indexBrainGraph(graph: BrainGraph) {
+  const text = new Map<BrainNode, string>();
+  const topics = new Map<string, number>(), kinds = new Map<string, number>(), bases = new Map<string, number>();
+  const tags = new Map<string, number>(), relations = new Map<string, number>();
+  function count(counts: Map<string, number>, key: string) { counts.set(key, (counts.get(key) ?? 0) + 1); }
+  for (const node of graph.nodes) {
+    text.set(node, searchText(node));
+    count(topics, node.topic);
+    count(kinds, node.kind);
+    count(bases, node.basis);
+    for (const tag of node.tags) count(tags, tag);
+  }
+  for (const edge of graph.edges) count(relations, edge.relation);
+  return { text, topics, kinds, bases, relations, tags: [...tags].sort((a,b) => b[1] - a[1]).slice(0,8) };
+}
+
+export function searchBrainNodes(graph: BrainGraph, search: BrainSearch, index?: ReadonlyMap<BrainNode, string>): BrainNode[] {
   const terms = (search.query ?? "").normalize("NFKC").toLowerCase().trim().split(/\s+/).filter(Boolean);
   return graph.nodes.filter((node) => {
     if (search.topic && search.topic !== "all" && node.topic !== search.topic) return false;
     if (search.kind && search.kind !== "all" && node.kind !== search.kind) return false;
-    const text = [node.title, node.summary, ...node.tags, ...node.questions,
-      ...node.sections.flatMap((section) => [section.heading, ...section.paragraphs]),
-    ].join(" ").normalize("NFKC").toLowerCase();
+    if (!terms.length) return true;
+    const text = index?.get(node) ?? searchText(node);
     return terms.every((term) => text.includes(term));
   });
 }
