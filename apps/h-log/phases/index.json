@@ -291,7 +291,7 @@
     {
       "dir": "brain-performance",
       "status": "pending",
-      "summary": "2026-12-02 F5 Step 0 완료. 다섯 배치의 좌표 재사용과 검색 입력 지연을 검증했다. F 트랙은 12개 완료·10개 대기다. 다음은 F5 Step 1 그래프 배치 계산의 Worker 분리다."
+      "summary": "2026-12-02 F5 Step 1 완료. Brain 배치 계산을 Worker로 옮기고 입력 응답과 Worker 종료를 검증했다. F 트랙은 13개 완료·9개 대기다. 다음은 F5 Step 2 프레임별 작업량 절감이다."
     },
     {
       "dir": "owner-asset-performance",

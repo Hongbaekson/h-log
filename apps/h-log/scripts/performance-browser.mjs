@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { writeFile } from 'node:fs/promises';
 import { verifyBrainDiscovery } from './brain-discovery.browser-check.mjs';
+import { verifyBrainWorkerRecovery } from './brain-layout.browser-check.mjs';
 
 async function chooseLayout(page,layout) {
   if(await page.getByRole('button',{name:'필터 열기',exact:true}).isVisible())await page.getByRole('button',{name:'필터 열기',exact:true}).click();
@@ -10,6 +11,7 @@ async function chooseLayout(page,layout) {
     window.__perfInteraction=null;
     button.addEventListener('click',()=>{
       const started=performance.now();
+      window.__perfClickStart=started;
       const ready=()=>{if(document.querySelector('.mem-app')?.dataset.layout!==layout)return;
         observer.disconnect();requestAnimationFrame(()=>requestAnimationFrame(()=>{window.__perfInteraction=performance.now()-started;}));};
       const observer=new MutationObserver(ready);observer.observe(document.querySelector('.mem-app'),{attributes:true});ready();
@@ -17,9 +19,17 @@ async function chooseLayout(page,layout) {
   },layout);
   await button.focus();await page.keyboard.press('Enter');
   await page.waitForFunction(()=>window.__perfInteraction!==null,{},{timeout:120000});
-  const duration=await page.evaluate(()=>window.__perfInteraction);
+  // Keep the input-to-two-frames measurement, then wait for the actual worker layout
+  // before the next interaction, screenshot or retained-heap sample.
+  await page.waitForFunction(layout=>document.querySelector('#mem-canvas')?.dataset.layout===layout &&
+    document.querySelector('#mem-canvas')?.getAttribute('aria-busy')==='false',layout,{timeout:120000});
+  const sample=await page.evaluate(async()=>{
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    const tasks=(window.__perfLongTasks ?? []).filter(task=>task.startTime+task.duration>=window.__perfClickStart);
+    return {interaction:window.__perfInteraction,maxLongTask:Math.max(0,...tasks.map(task=>task.duration))};
+  });
   if(await page.getByRole('button',{name:'필터 닫기',exact:true}).isVisible())await page.getByRole('button',{name:'필터 닫기',exact:true}).click();
-  return duration;
+  return sample;
 }
 
 export async function measureBrainBrowser(browser,origin,graph,output,checkAbort) {
@@ -42,18 +52,18 @@ export async function measureBrainBrowser(browser,origin,graph,output,checkAbort
       await cdp.send('Performance.enable');
       await page.addInitScript(()=>{
         window.__perfLongTasks=[];
-        new PerformanceObserver(list=>window.__perfLongTasks.push(...list.getEntries().map(e=>e.duration))).observe({type:'longtask',buffered:true});
+        new PerformanceObserver(list=>window.__perfLongTasks.push(...list.getEntries().map(e=>({startTime:e.startTime,duration:e.duration})))).observe({type:'longtask',buffered:true});
       });
       for(const cache of ['cold','warm']) {
         checkAbort();
         await page.goto(origin+'/brain',{waitUntil:'load',timeout:120000});
         await page.waitForFunction(()=>document.querySelector('[data-node][style*="translate"]')&&!document.querySelector('.mem-loading'),{},{timeout:120000});
         assert.equal(await page.locator('[data-node]').count(),graph.nodes.length);
-        const initial=await page.evaluate(()=>({navigation:performance.getEntriesByType('navigation')[0].toJSON(),maxLongTask:Math.max(0,...window.__perfLongTasks),cachedScripts:performance.getEntriesByType('resource').filter(r=>r.initiatorType==='script'&&r.transferSize===0&&r.decodedBodySize>0).length}));
+        const initial=await page.evaluate(()=>({navigation:performance.getEntriesByType('navigation')[0].toJSON(),maxLongTask:Math.max(0,...window.__perfLongTasks.map(task=>task.duration)),cachedScripts:performance.getEntriesByType('resource').filter(r=>r.initiatorType==='script'&&r.transferSize===0&&r.decodedBodySize>0).length}));
         if(cache==='warm')assert(initial.cachedScripts>0,'Warm browser must reuse cached script bytes');
         await cdp.send('HeapProfiler.collectGarbage');
         const before=(await cdp.send('Runtime.getHeapUsage')).usedSize;
-        const interaction=await chooseLayout(page,'topics');
+        const {interaction,maxLongTask}=await chooseLayout(page,'topics');
         if(repeat===0)await page.screenshot({path:join(output,`brain-${graph.nodes.length}-${width}-${rate}-${cache}.png`)});
         await chooseLayout(page,'brain');
         await cdp.send('HeapProfiler.collectGarbage');
@@ -62,7 +72,7 @@ export async function measureBrainBrowser(browser,origin,graph,output,checkAbort
         assert.equal(await page.locator('link[rel="canonical"]').getAttribute('href'),'https://hlog.example.org/brain');
         assert.deepEqual(errors,[]);
         samples.push({nodes:graph.nodes.length,edges:graph.edges.length,width,height:900,cpuRate:rate,cache,repeat,
-          graph_interaction_ms:interaction,retained_heap_bytes:after,heap_before_bytes:before,heap_delta_bytes:after-before,
+          graph_interaction_ms:interaction,max_layout_long_task_ms:maxLongTask,retained_heap_bytes:after,heap_before_bytes:before,heap_delta_bytes:after-before,
           load_ms:initial.navigation.loadEventEnd,decoded_html_bytes:initial.navigation.decodedBodySize,cached_scripts:initial.cachedScripts,max_initial_long_task_ms:initial.maxLongTask});
       }
     } finally {await context.close();}
@@ -91,6 +101,7 @@ export async function verifyProtectedUi(browser,origin,graph,output) {
       await page.keyboard.press('Enter');await page.getByRole('dialog',{name:'기록 읽기',exact:true}).waitFor();
       await page.screenshot({path:join(output,`reader-${width}.png`)});
       await page.goBack();await page.getByRole('dialog',{name:'기록 읽기',exact:true}).waitFor({state:'hidden'});
+      if(width===1440)await verifyBrainWorkerRecovery(page,origin,graph);
     } finally {await context.close();}
   }
   return {discoverySamples:discovery.length,layouts:5,widths:[1440,390,320],radar:true,readerAndHistory:true};

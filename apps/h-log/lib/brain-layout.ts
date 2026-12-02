@@ -27,14 +27,17 @@ export function prepareBrainLayout(graph: BrainGraph) {
   return { graph, degrees, fingerprint };
 }
 
-type LayoutInput = ReturnType<typeof prepareBrainLayout>;
+export type LayoutInput = ReturnType<typeof prepareBrainLayout>;
 
-function coordinates(graph: BrainGraph, layout: BrainLayout, spread: number) {
+type LayoutFields = Pick<BrainNode, "id" | "kind" | "topic" | "recordedAt">;
+type LayoutGraph = { nodes: LayoutFields[]; edges: { from: string; to: string }[] };
+
+export function coordinates(graph: LayoutGraph, layout: BrainLayout, spread: number) {
   const positions = new Float64Array(graph.nodes.length * 3);
   if (!graph.nodes.length) return positions;
   const kinds = Object.keys(brainKindLabels);
   const topics = Object.keys(brainTopics);
-  type LayoutNode = Pick<BrainNode, "id" | "kind" | "topic" | "recordedAt"> & SimulationNode;
+  type LayoutNode = LayoutFields & SimulationNode;
   // d3 mutates nodes and resolves link endpoints in place; keep those copies local.
   const nodes: LayoutNode[] = graph.nodes.map(({ id, kind, topic, recordedAt }) => ({ id, kind, topic, recordedAt }));
   if (layout === "timeline") {
@@ -78,7 +81,7 @@ function coordinates(graph: BrainGraph, layout: BrainLayout, spread: number) {
   return positions;
 }
 
-function positionNodes({ graph, degrees }: LayoutInput, positions: Float64Array): PositionedBrainNode[] {
+export function positionNodes({ graph, degrees }: LayoutInput, positions: Float64Array): PositionedBrainNode[] {
   return graph.nodes.map((node, i) => ({ ...node, x: positions[i*3], y: positions[i*3+1], z: positions[i*3+2],
     degree: degrees.get(node.id) ?? 0 }));
 }
@@ -87,34 +90,54 @@ export function layoutBrainGraph(graph: BrainGraph, layout: BrainLayout, spread:
   return positionNodes(prepareBrainLayout(graph), coordinates(graph, layout, spread));
 }
 
+export function layoutKey(fingerprint: string, layout: BrainLayout, spread: number) {
+  return `v1|${layout}|${spread}|${fingerprint}`;
+}
+
 // One scene owns these entries. Only coordinate arrays and their exact input keys are retained.
-export function createBrainLayoutCache(maxEntries = 24, maxBytes = 2 * 1024 * 1024) {
+export function createCoordinateCache(maxEntries = 24, maxBytes = 2 * 1024 * 1024) {
   const entries = new Map<string, Float64Array>();
-  let bytes = 0, computations = 0;
+  let bytes = 0;
   const entryBytes = (key: string, value: Float64Array) => key.length * 2 + value.byteLength;
   return {
     get size() { return entries.size; },
     get bytes() { return bytes; },
-    get computations() { return computations; },
-    layout(input: LayoutInput, layout: BrainLayout, spread: number) {
-      const key = `v1|${layout}|${spread}|${input.fingerprint}`;
-      let value = entries.get(key);
+    get(key: string) {
+      const value = entries.get(key);
       if (value) {
         entries.delete(key);
         entries.set(key, value);
-      } else {
+      }
+      return value;
+    },
+    insert(key: string, value: Float64Array) {
+      const size = entryBytes(key, value);
+      if (maxEntries <= 0 || size > maxBytes || entries.has(key)) return;
+      while (entries.size >= maxEntries || bytes + size > maxBytes) {
+        const [oldKey, oldValue] = entries.entries().next().value!;
+        entries.delete(oldKey);
+        bytes -= entryBytes(oldKey, oldValue);
+      }
+      entries.set(key, value);
+      bytes += size;
+    },
+  };
+}
+
+export function createBrainLayoutCache(maxEntries?: number, maxBytes?: number) {
+  const cache = createCoordinateCache(maxEntries, maxBytes);
+  let computations = 0;
+  return {
+    get size() { return cache.size; },
+    get bytes() { return cache.bytes; },
+    get computations() { return computations; },
+    layout(input: LayoutInput, layout: BrainLayout, spread: number) {
+      const key = layoutKey(input.fingerprint, layout, spread);
+      let value = cache.get(key);
+      if (!value) {
         value = coordinates(input.graph, layout, spread);
+        cache.insert(key, value);
         computations++;
-        const size = entryBytes(key, value);
-        if (maxEntries > 0 && size <= maxBytes) {
-          while (entries.size >= maxEntries || bytes + size > maxBytes) {
-            const [oldKey, oldValue] = entries.entries().next().value!;
-            entries.delete(oldKey);
-            bytes -= entryBytes(oldKey, oldValue);
-          }
-          entries.set(key, value);
-          bytes += size;
-        }
       }
       return positionNodes(input, value);
     },

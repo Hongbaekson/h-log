@@ -1,6 +1,65 @@
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import { searchBrainNodes } from "../lib/brain.ts";
 import { statistics } from "./performance-fixtures.mjs";
+
+// Exercise the actual bundled worker, with a deterministic startup failure and a
+// suspended topics request so the input checks cannot race a fast machine.
+export async function verifyBrainWorkerRecovery(page, origin, graph) {
+  await page.addInitScript(() => {
+    const NativeWorker = window.Worker;
+    let failStartup = true;
+    window.Worker = class extends NativeWorker {
+      constructor(...args) {
+        if (failStartup) { failStartup = false; throw new Error("test worker startup failure"); }
+        super(...args);
+      }
+      postMessage(message, ...options) {
+        if (message.layout !== "topics") super.postMessage(message, ...options);
+      }
+    };
+  });
+  await page.goto(origin + "/brain");
+  await page.getByRole("status").filter({hasText:"목록으로"}).waitFor();
+  assert.equal(await page.locator(".mem-list a").count(),graph.nodes.length);
+  await page.getByRole("button",{name:"그래프 보기",exact:true}).click();
+  const canvas = page.locator("#mem-canvas");
+  await page.locator('#mem-canvas[data-layout="brain"][aria-busy="false"]').waitFor();
+  await page.locator('button[data-layout="topics"]:visible').click();
+  await page.locator('#mem-canvas[aria-busy="true"]').waitFor();
+  const point = await page.locator("[data-node]:visible").first().evaluate(node => ({
+    id:node.dataset.node, transform:node.style.transform,
+  }));
+  await canvas.focus();
+  for (const key of ["Control+ArrowRight","+"]) {
+    await page.keyboard.press(key);
+    const changed = await page.waitForFunction(({id,transform}) => {
+      const next = document.querySelector(`[data-node="${id}"]`).style.transform;
+      return next !== transform && next;
+    },point);
+    point.transform = await changed.jsonValue();
+    await changed.dispose();
+  }
+  const input = page.getByRole("searchbox",{name:"기록 검색"});
+  await input.fill(graph.nodes[0].title);
+  await page.locator(".mem-search-hit").first().waitFor();
+  await input.press("Enter");
+  await page.getByRole("dialog",{name:"기록 읽기",exact:true}).waitFor();
+  await page.goBack();
+  await page.getByRole("dialog",{name:"기록 읽기",exact:true}).waitFor({state:"hidden"});
+  await page.locator('button[data-layout="timeline"]:visible').click();
+  await page.locator('#mem-canvas[data-layout="timeline"][aria-busy="false"]').waitFor();
+  const [worker] = await Promise.all([
+    page.waitForEvent("worker"), page.locator('button[data-layout="topics"]:visible').click(),
+  ]);
+  await page.locator('#mem-canvas[aria-busy="true"]').waitFor();
+  await Promise.all([
+    once(worker,"close",{signal:AbortSignal.timeout(30000)}),
+    page.getByRole("button",{name:"목록 보기",exact:true}).click(),
+  ]);
+  await page.locator(".mem-catalog").waitFor();
+  assert.equal(page.workers().length,0);
+}
 
 // Call on a settled reduced-motion graph, before measuring timings.
 export async function verifyPendingBrainSelection(page, graph) {

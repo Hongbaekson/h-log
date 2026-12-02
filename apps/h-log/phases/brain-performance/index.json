@@ -11,7 +11,8 @@
     {
       "step": 1,
       "name": "worker-layout-computation",
-      "status": "pending"
+      "status": "completed",
+      "summary": "2026-12-02 캐시에 없는 배치는 Web Worker에서 계산한다. 다섯 배치의 좌표, 이전 요청 취소, 로딩 실패 후 복구와 300·1,000노드 입력 지연을 검증했다."
     },
     {
       "step": 2,

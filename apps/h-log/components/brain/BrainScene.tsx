@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useRef, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { brainKindColors, brainTopics, type BrainGraph } from "@/lib/brain";
-import { brainUnit, createBrainLayoutCache, prepareBrainLayout, type BrainLayout, type PositionedBrainNode } from "@/lib/brain-layout";
+import { brainUnit, prepareBrainLayout, type BrainLayout, type PositionedBrainNode } from "@/lib/brain-layout";
+import { createLayoutRequests } from "@/lib/brain-layout-worker";
 
 export type BrainSceneHandle = { reset: () => void; fit: () => void; zoom: (factor: number) => void };
 type Props = {
@@ -114,6 +115,7 @@ function createPainter(gl: WebGLRenderingContext) {
 }
 
 export default function BrainScene(props: Props) {
+  const [loading, setLoading] = useState(true);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const labelsRef = useRef<HTMLCanvasElement>(null);
   const targetsRef = useRef<HTMLDivElement>(null);
@@ -147,7 +149,9 @@ export default function BrainScene(props: Props) {
     const font = getComputedStyle(canvas).fontFamily;
     let nodes: SceneNode[] = [], byId = new Map<string,SceneNode>();
     let projected = new Map<string,Point>();
-    const layouts = createBrainLayoutCache();
+    const layouts = createLayoutRequests(() => new Worker(new URL("./brain-layout.worker.ts", import.meta.url)));
+    let appliedEdges: BrainGraph["edges"] = [];
+    let appliedLayout: BrainLayout = live.current.layout;
     let input: ReturnType<typeof prepareBrainLayout> | undefined;
     let previousLayout = "", previousSpread = 0, resetRequested = false;
     let hovered: string | null = null, frame = 0, disposed = false, lastFrame = 0;
@@ -156,7 +160,7 @@ export default function BrainScene(props: Props) {
     const pointers = new Map<number,{x:number;y:number}>();
     let dragging = false, dragged: string | null = null, panning = false, moved = false, downX = 0, downY = 0;
     const moving = () => !reducedMotion.matches && !live.current.paused;
-    const flat = () => live.current.layout !== "brain";
+    const flat = () => appliedLayout !== "brain";
     const color = (node: SceneNode) => live.current.color === "topic" ? brainTopics[node.topic].color : brainKindColors[node.kind];
     const viewMatrix = () => ({cy:Math.cos(state.rotY),sy:Math.sin(state.rotY),cx:Math.cos(state.rotX),sx:Math.sin(state.rotX)});
     function project(node: SceneNode, view = viewMatrix()): Point {
@@ -174,22 +178,49 @@ export default function BrainScene(props: Props) {
     function syncLayout() {
       const options = live.current;
       const matches = sceneMatches.current;
+      if (matches !== options.matches) {
+        layouts.cancel();
+        resetRequested = true;
+        return;
+      }
       if (!resetRequested && input?.graph === matches && previousLayout === options.layout && previousSpread === options.spread) return;
-      if (input?.graph !== matches) input = prepareBrainLayout(matches);
-      resetRequested = false;
-      nodes = layouts.layout(input,options.layout,options.spread).map(node => ({...node,
-        radius:node.kind === "reflection" ? 12 : node.kind === "solution" ? 9 : 7.5,
-        floatPhase:brainUnit(node.id,8)*Math.PI*2,floatAmp:0,floatSpeed:.78+brainUnit(node.id,10)*.44,
-      }));
-      const radii=nodes.map(node=>Math.hypot(node.x,node.y,node.z)).sort((a,b)=>a-b);
-      graphRadius=Math.max(1,radii.at(-1) ?? 1);
-      cameraDistance=Math.max(30,radii[Math.floor(radii.length*.85)] ?? 1)*Math.hypot(.2,1.5);
-      nodes.forEach(node=>{node.floatAmp=.013*graphRadius*(node.kind === "reflection" ? .5 : 1);});
+      if (input?.graph !== matches) {
+        input = prepareBrainLayout(matches);
+        nodes = [];
+        byId.clear();
+        projected.clear();
+        appliedEdges = [];
+        buttons.forEach(button => { button.hidden = true; });
+        setHover(null);
+      }
       if (previousLayout !== options.layout) Object.assign(state,{zoom:1,targetZoom:1,rotX:Math.atan2(.2,1.5),rotY:0,panX:0,panY:0});
-      byId = new Map(nodes.map(node => [node.id,node]));
-      previousLayout = options.layout; previousSpread = options.spread;
-      buttons.forEach(button => { button.hidden = true; });
-      setHover(null);
+      previousLayout = options.layout; previousSpread = options.spread; resetRequested = false;
+      const current = () => !disposed && live.current.matches === matches &&
+        live.current.layout === options.layout && live.current.spread === options.spread;
+      setLoading(true);
+      canvas.setAttribute("aria-busy","true");
+      layouts.run(input,options.layout,options.spread, positioned => {
+        if (!current()) { resetRequested = true; requestDraw(); return; }
+        nodes = positioned.map(node => ({...node,
+          radius:node.kind === "reflection" ? 12 : node.kind === "solution" ? 9 : 7.5,
+          floatPhase:brainUnit(node.id,8)*Math.PI*2,floatAmp:0,floatSpeed:.78+brainUnit(node.id,10)*.44,
+        }));
+        const radii=nodes.map(node=>Math.hypot(node.x,node.y,node.z)).sort((a,b)=>a-b);
+        graphRadius=Math.max(1,radii.at(-1) ?? 1);
+        cameraDistance=Math.max(30,radii[Math.floor(radii.length*.85)] ?? 1)*Math.hypot(.2,1.5);
+        nodes.forEach(node=>{node.floatAmp=.013*graphRadius*(node.kind === "reflection" ? .5 : 1);});
+        byId = new Map(nodes.map(node => [node.id,node]));
+        appliedLayout = options.layout;
+        appliedEdges = matches.edges;
+        canvas.dataset.layout = appliedLayout;
+        canvas.setAttribute("aria-busy","false");
+        setHover(null);
+        setLoading(false);
+        requestDraw();
+      }, () => {
+        if (current()) live.current.onUnavailable();
+        else { resetRequested = true; requestDraw(); }
+      });
     }
     function draw() {
       const options = live.current, selected = options.selectedId, isFlat=flat();
@@ -201,7 +232,7 @@ export default function BrainScene(props: Props) {
       }
       const view = viewMatrix();
       projected = new Map(nodes.map(node => [node.id,project(node,view)]));
-      sceneMatches.current.edges.forEach(edge => {
+      appliedEdges.forEach(edge => {
         const a=projected.get(edge.from)!, b=projected.get(edge.to)!;
         if (!a.scale || !b.scale) return;
         const active=[edge.from,edge.to].includes(selected ?? "") || [edge.from,edge.to].includes(hovered ?? "");
@@ -380,7 +411,7 @@ export default function BrainScene(props: Props) {
     refresh.current=requestDraw; apiRef.current={reset,fit,zoom};
     resize();
     return () => {
-      disposed=true; cancelAnimationFrame(frame); observer.disconnect(); refresh.current=null; apiRef.current=null;
+      disposed=true; layouts.cancel(); cancelAnimationFrame(frame); observer.disconnect(); refresh.current=null; apiRef.current=null;
       canvas.removeEventListener("pointerdown",pointerDown); canvas.removeEventListener("pointermove",pointerMove);
       canvas.removeEventListener("pointerup",pointerEnd); canvas.removeEventListener("pointercancel",pointerEnd); canvas.removeEventListener("pointerleave",pointerLeave);
       canvas.removeEventListener("wheel",wheel); canvas.removeEventListener("keydown",keyDown); canvas.removeEventListener("webglcontextlost",contextLost);
@@ -394,7 +425,8 @@ export default function BrainScene(props: Props) {
     <canvas id="mem-canvas" ref={canvasRef} tabIndex={0} aria-label={props.layout === "brain"
       ? "Second Brain 그래프. 드래그와 방향키로 회전, Ctrl과 드래그로 이동, 스크롤과 두 손가락으로 확대. 더하기와 빼기로 확대·축소, Home으로 전체 보기"
       : "Second Brain 평면 그래프. 드래그와 방향키로 이동, 노드를 끌어 위치 조정, 스크롤과 두 손가락으로 확대. 더하기와 빼기로 확대·축소, Home으로 전체 보기"} />
+    {loading && <p className="mem-loading" role="status" style={{pointerEvents:"none"}}>기억의 연결을 펼치는 중…</p>}
     <canvas id="mem-label-canvas" ref={labelsRef} aria-hidden="true" />
-    <div className="mem-node-targets" ref={targetsRef} aria-label="그래프 노드">{graph.nodes.map(node => <button type="button" className="mem-node-target" data-node={node.id} key={node.id} aria-label={`${node.title} 읽기`} aria-pressed={props.selectedId === node.id} onClick={() => props.onSelect(node.id)} />)}</div>
+    <div className="mem-node-targets" ref={targetsRef} aria-label="그래프 노드">{graph.nodes.map(node => <button type="button" className="mem-node-target" hidden data-node={node.id} key={node.id} aria-label={`${node.title} 읽기`} aria-pressed={props.selectedId === node.id} onClick={() => props.onSelect(node.id)} />)}</div>
   </>;
 }
