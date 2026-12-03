@@ -1,13 +1,13 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { brainKindColors, brainTopics, type BrainGraph } from "@/lib/brain";
+import { brainKindColors, brainTopics, type BrainOverview } from "@/lib/brain";
 import { brainUnit, prepareBrainLayout, type BrainLayout, type PositionedBrainNode } from "@/lib/brain-layout";
 import { createLayoutRequests } from "@/lib/brain-layout-worker";
 
 export type BrainSceneHandle = { reset: () => void; fit: () => void; zoom: (factor: number) => void };
 type Props = {
-  graph: BrainGraph; matches: BrainGraph; query: string; selectedId: string | null; layout: BrainLayout;
+  graph: BrainOverview; matches: BrainOverview; query: string; selectedId: string | null; layout: BrainLayout;
   spread: number; color: "kind" | "topic"; labels: boolean; paused: boolean;
   apiRef: RefObject<BrainSceneHandle | null>; onSelect: (id: string | null) => void;
   onHover: (id: string | null) => void; onUnavailable: () => void;

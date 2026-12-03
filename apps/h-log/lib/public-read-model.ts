@@ -1,3 +1,4 @@
+import { brainSearchText } from "./brain.ts";
 import { createHash } from "node:crypto";
 import { assertPostVersionContentHashMatches, selectPublicBlogRouteEntries } from "./blog-content-model.ts";
 import { getPublicBlogIndex, getPublicBlogPostBySlug, type BlogContentStore, type PublicBlogPost, type PublicBlogListItem } from "./blog-public.ts";
@@ -81,6 +82,6 @@ export function projectBrain(snapshot: BrainSnapshot | null, revision: number | 
   const node = snapshot && revision !== null ? mergePublishedBrain({ nodes: [], edges: [] }, [snapshot], context.policy).nodes[0] : undefined;
   return output(inputFingerprint, revision === null ? null : String(revision), snapshot ? fingerprint(snapshot) : null, node ? {
     node, links: snapshot!.links ?? [],
-    search: [node.title, node.summary, ...node.tags, ...node.questions, ...node.sections.flatMap(section => [section.heading, ...section.paragraphs])].join(" ").normalize("NFKC").toLowerCase(),
+    search: brainSearchText(node),
   } : null);
 }

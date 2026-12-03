@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { BrainExplorer } from "@/components/brain/BrainExplorer";
-import { loadPublicBrain } from "@/lib/brain-server";
+import { loadBrainOverview } from "@/lib/brain-server";
 import { withPageSocialMetadata } from "@/lib/page-social-metadata";
 
 export const dynamic = "force-dynamic";
@@ -14,7 +14,7 @@ export const metadata: Metadata = withPageSocialMetadata({
 }, "/brain");
 
 export default async function BrainPage() {
-  const graph = await loadPublicBrain();
+  const graph = await loadBrainOverview();
   return <div className="memory-page">
     <Suspense fallback={
       <section className="brain-index" aria-label="공개 기록 목록" tabIndex={0}>
@@ -23,7 +23,7 @@ export default async function BrainPage() {
           <h1>Second Brain</h1>
           <p>기록을 선택하면 개별 페이지에서 읽을 수 있습니다.</p>
           <ul>{graph.nodes.map(node => <li key={node.id}>
-            <Link href={`/brain/${node.id}`}><strong>{node.title}</strong><span>{node.summary}</span></Link>
+            <Link prefetch={false} href={`/brain/${node.id}`}><strong>{node.title}</strong><span>{node.summary}</span></Link>
           </li>)}</ul>
         </div>
       </section>

@@ -4,9 +4,9 @@ import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
 import { ArrowLeft, Menu, RotateCcw, Search, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { BrainSceneHandle } from "./BrainScene";
-import { brainBasisLabels, brainKindColors, brainKindLabels, brainRelationLabels, brainTopics, findBrainNode, indexBrainGraph, type BrainGraph, type BrainKind, type BrainNode, type BrainRelation, type BrainTopic } from "@/lib/brain";
+import { brainBasisLabels, brainKindColors, brainKindLabels, brainRelationLabels, brainTopics, findBrainNode, indexBrainGraph, brainSearchBatchSize, type BrainDetail, type BrainOverview, type BrainKind, type BrainSummary, type BrainRelation, type BrainTopic } from "@/lib/brain";
 import { filterBrainGraph, type BrainLayout } from "@/lib/brain-layout";
 import { sortBrainNodes, type BrainOrder } from "@/lib/brain-curation";
 
@@ -51,8 +51,7 @@ function MemoryDialog({ type, onClose, children }: { type: "reader" | "filters";
     }}>{children}</dialog>;
 }
 
-function MemoryNote({ node, graph, select, onClose }: { node: BrainNode; graph: BrainGraph; select: (id: string) => void; onClose: () => void }) {
-  const related = graph.edges.filter(edge => edge.from === node.id || edge.to === node.id);
+function MemoryNote({ node, related, select, onClose }: BrainDetail & { select: (id: string) => void; onClose: () => void }) {
   return <article aria-label="선택한 기록">
     <header className="mem-detail-header"><div><div className="mem-preview-kicker">{brainKindLabels[node.kind]}</div><h2>{node.title}</h2><p className="mem-summary">{node.summary}</p></div><button type="button" className="mem-round" aria-label="기록 닫기" onClick={onClose}><X size={14} /></button></header>
     <div className="mem-detail-scroll">
@@ -64,19 +63,69 @@ function MemoryNote({ node, graph, select, onClose }: { node: BrainNode; graph: 
     <section className="mem-detail-section"><h3 className="mem-detail-title">기록의 근거 · {brainBasisLabels[node.basis].label}</h3><div className="mem-body"><p>{brainBasisLabels[node.basis].description}</p></div></section>
     {node.questions.length > 0 && <section className="mem-detail-section"><h3 className="mem-detail-title">남겨 둔 질문</h3><div className="mem-body">{node.questions.map(question => <p key={question}>{question}</p>)}</div></section>}
     {related.length > 0 && <section className="mem-detail-section" aria-label="연결된 기록"><h3 className="mem-detail-title">연결 노드</h3><div className="mem-list">{related.map(edge => {
-      const other = graph.nodes.find(item => item.id === (edge.from === node.id ? edge.to : edge.from))!;
-      return <button className="mem-row" type="button" key={`${edge.from}-${edge.to}-${edge.relation}`} onClick={() => select(other.id)}><strong>{other.title}</strong><small>{edge.relation === "revises" && edge.to === node.id ? "이후 회고" : brainRelationLabels[edge.relation]} · {edge.reason}</small></button>;
+      return <button className="mem-row" type="button" key={`${edge.id}-${edge.incoming}-${edge.relation}`} onClick={() => select(edge.id)}><strong>{edge.title}</strong><small>{edge.relation === "revises" && edge.incoming ? "이후 회고" : brainRelationLabels[edge.relation]} · {edge.reason}</small></button>;
     })}</div></section>}
     <section className="mem-detail-section" aria-label="기록의 출처"><h3 className="mem-detail-title">참고한 기록</h3><div className="mem-body">{node.sources.map((source, index) => <p key={index}>{source.href ? <a href={source.href} {...(source.href.startsWith("https:") ? {target:"_blank",rel:"noreferrer","aria-label":`${source.label} (새 창)`} : {})}>{source.label}</a> : source.label}</p>)}{node.sourcesUnavailable && <p role="status">블로그 출처를 확인하지 못했습니다. 잠시 후 <a href={`/brain?note=${node.id}`}>다시 확인해 주세요.</a></p>}<p>정리일 <time dateTime={node.recordedAt}>{node.recordedAt}</time></p></div></section>
     </div>
   </article>;
 }
 
+function BrainReader({ id, select, onClose, focusReader }: { id: string; focusReader: () => void; select: (id: string) => void; onClose: () => void }) {
+  const [result, setResult] = useState<BrainDetail | "missing" | "error">();
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    async function read() {
+      try {
+        const response = await fetch(`/api/brain/notes/${encodeURIComponent(id)}`, { cache: "no-store", signal: controller.signal });
+        if (!response.ok && response.status !== 404) throw new Error("reader_unavailable");
+        const current: BrainDetail | "missing" = response.ok ? await response.json() : "missing";
+        if (!controller.signal.aborted) setResult(current);
+      } catch {
+        if (!controller.signal.aborted) setResult("error");
+      }
+    }
+    void read();
+    return () => controller.abort();
+  }, [id, attempt]);
+  if (result && typeof result === "object") return <MemoryNote {...result} select={select} onClose={onClose} />;
+  return <div className="mem-detail-header"><div role="status">
+    {result === "missing" ? "공개된 기록을 찾을 수 없습니다." : result === "error" ? "기록을 불러오지 못했습니다." : "기록을 불러오는 중…"}
+    {result === "error" && <button type="button" onClick={() => { focusReader(); setResult(undefined); setAttempt(value => value + 1); }}>다시 시도</button>}
+  </div><button type="button" className="mem-round" aria-label="기록 닫기" onClick={onClose}><X size={14} /></button></div>;
+}
+
+function useBrainSearchIndex(graph: BrainOverview, active: boolean) {
+  const [result, setResult] = useState<{ graph: BrainOverview; text: Map<BrainSummary, string> | null }>();
+  const [attempt, setAttempt] = useState(0);
+  const ready = result?.graph === graph && result.text !== null;
+  useEffect(() => {
+    if (!active || ready) return;
+    const controller = new AbortController();
+    async function load() {
+      const words = new Map<string, string>();
+      for (let start = 0; start < graph.nodes.length; start += brainSearchBatchSize) {
+        const ids = graph.nodes.slice(start, start + brainSearchBatchSize).map(node => node.id);
+        const response = await fetch("/api/brain/search-index?" + new URLSearchParams({ ids: ids.join(",") }),
+          { cache: "no-store", signal: controller.signal });
+        if (!response.ok) throw new Error("index_unavailable");
+        const entries: [string, string][] = await response.json();
+        for (const [id, text] of entries) words.set(id, text);
+      }
+      if (!controller.signal.aborted) setResult({ graph, text: new Map(graph.nodes.map(node => [node, words.get(node.id) ?? ""])) });
+    }
+    void load().catch(() => { if (!controller.signal.aborted) setResult({ graph, text: null }); });
+    return () => controller.abort();
+  }, [active, graph, ready, attempt]);
+  return { text: active && result?.graph === graph ? result.text : undefined,
+    retry: () => { setResult(undefined); setAttempt(value => value + 1); } };
+}
+
 function Chip({ active, onClick, children, count }: { active: boolean; onClick: () => void; children: ReactNode; count?: number }) {
   return <button type="button" className={`mem-chip${active ? " active" : ""}`} aria-pressed={active} onClick={onClick}><span>{children}</span>{count !== undefined && <span>{count}</span>}</button>;
 }
 
-export function BrainExplorer({ graph }: { graph: BrainGraph }) {
+export function BrainExplorer({ graph }: { graph: BrainOverview }) {
   const params = useSearchParams();
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
@@ -99,10 +148,13 @@ export function BrainExplorer({ graph }: { graph: BrainGraph }) {
   const labels = params.get("labels") !== "off";
   const view = params.get("view") === "list" || unavailable ? "list" : "graph";
   const order: BrainOrder = params.get("order") === "event" ? "event" : params.get("order") === "recorded" ? "recorded" : "recent";
-  const selected = findBrainNode(graph, params.get("note") ?? "");
+  const selected = params.get("note");
+  const search = useBrainSearchIndex(graph, Boolean(query.trim()));
+  const waiting = Boolean(query.trim()) && search.text === undefined;
+  const pendingEnter = useRef<string | null>(null);
   const index = useMemo(() => indexBrainGraph(graph), [graph]);
-  const results = useMemo(() => filterBrainGraph(graph, {query, topic, tag, kinds:kind && kind !== "all" ? kind.split(",") : [], relations:relation ? relation.split(",") : [], basis}, index.text), [graph, index, query, topic, tag, kind, relation, basis]);
-  const preview = view === "graph" && !filtersOpen && hovered && hovered !== selected?.id ? findBrainNode(results, hovered) : undefined;
+  const results = useMemo(() => filterBrainGraph(graph, {query, topic, tag, kinds:kind && kind !== "all" ? kind.split(",") : [], relations:relation ? relation.split(",") : [], basis}, search.text ?? index.text), [graph, index, search.text, query, topic, tag, kind, relation, basis]);
+  const preview = view === "graph" && !filtersOpen && hovered && hovered !== selected ? findBrainNode(results, hovered) : undefined;
   const filtered = Boolean(query || topic !== "all" || tag || kind || relation || basis);
   useEffect(() => { if (selected) { readerRef.current?.focus({preventScroll:true}); readerRef.current?.querySelector(".mem-detail-scroll")?.scrollTo(0,0); } }, [selected]);
   useEffect(() => {
@@ -141,6 +193,14 @@ export function BrainExplorer({ graph }: { graph: BrainGraph }) {
       layout:value === "topics" ? "topics" : value === "connections" ? "hierarchy" : "brain",color:value === "topics" ? "topic" : "kind",note:null});
   }
 
+  const openPendingResult = useEffectEvent(() => {
+    if (pendingEnter.current === window.location.href && document.activeElement === searchRef.current && results.nodes[0]) {
+      select(results.nodes[0].id);
+    }
+    pendingEnter.current = null;
+  });
+  useEffect(() => { if (!waiting) openPendingResult(); }, [waiting]);
+
   function sidebar(mobile = false) {
     const Title = mobile ? "h2" : "h1";
     return <aside className="mem-side" aria-label="Second Brain 필터">
@@ -176,11 +236,13 @@ export function BrainExplorer({ graph }: { graph: BrainGraph }) {
   return <div className="mem-app" data-layout={layout}>
     {sidebar()}
     <section className="mem-stage" data-reader={selected ? "open" : "closed"} aria-label="Second Brain 그래프">
-      {view === "graph" && <BrainScene graph={graph} query={query} matches={results} selectedId={selected?.id ?? null} layout={layout} spread={spread} color={color} labels={labels} paused={paused} apiRef={api} onSelect={select} onHover={setHovered} onUnavailable={() => setUnavailable(true)} />}
+      {view === "graph" && <BrainScene graph={graph} query={query} matches={results} selectedId={selected} layout={layout} spread={spread} color={color} labels={labels} paused={paused} apiRef={api} onSelect={select} onHover={setHovered} onUnavailable={() => setUnavailable(true)} />}
       <button className="mem-round mem-menu" type="button" aria-label="필터 열기" aria-expanded={filtersOpen} onClick={() => setFiltersOpen(true)}><Menu size={16} /></button>
       <div className="mem-search-area" role="search" aria-label="Second Brain 검색">
-        <label className="mem-search-shell"><Search size={16} strokeWidth={1.5} aria-hidden="true" /><input ref={searchRef} className="mem-search" type="search" value={query} aria-label="기록 검색" aria-keyshortcuts="/" placeholder="Second Brain에서 생각, 해결 방법 검색" onChange={event => update({q:event.target.value,note:null},true)} onKeyDown={event => { if (event.key === "Enter" && results.nodes[0]) select(results.nodes[0].id); }} /><span className="mem-key" aria-hidden="true">/</span></label>
-        <div className="mem-search-results" aria-label="검색 결과" aria-live="polite">{query && !selected && <>{results.nodes.slice(0,8).map(node => <button className="mem-search-hit" type="button" key={node.id} onClick={() => select(node.id)}><strong>{node.title}</strong><small>{brainTopics[node.topic].label} · {brainBasisLabels[node.basis].label}</small><small>{node.summary}</small></button>)}{!results.nodes.length && <div className="mem-status">검색 결과 없음</div>}</>}</div>
+        <label className="mem-search-shell"><Search size={16} strokeWidth={1.5} aria-hidden="true" /><input ref={searchRef} className="mem-search" type="search" value={query} aria-label="기록 검색" aria-keyshortcuts="/" placeholder="Second Brain에서 생각, 해결 방법 검색" onChange={event => update({q:event.target.value,note:null},true)} onKeyDown={event => { if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+          if (waiting) pendingEnter.current = window.location.href;
+          else if (results.nodes[0]) select(results.nodes[0].id); }} /><span className="mem-key" aria-hidden="true">/</span></label>
+        <div className="mem-search-results" aria-label="검색 결과" aria-live="polite">{query && !selected && <>{results.nodes.slice(0,8).map(node => <button className="mem-search-hit" type="button" key={node.id} onClick={() => select(node.id)}><strong>{node.title}</strong><small>{brainTopics[node.topic].label} · {brainBasisLabels[node.basis].label}</small><small>{node.summary}</small></button>)}{waiting ? <div className="mem-status">본문 검색 중…</div> : search.text === null ? <div className="mem-status">본문 검색을 불러오지 못했습니다. <button type="button" onClick={search.retry}>다시 시도</button></div> : !results.nodes.length && <div className="mem-status">검색 결과 없음</div>}</>}</div>
       </div>
       {view === "list" && <section className="mem-catalog" aria-label="기록 목록"><h2>기록 모아보기</h2><label htmlFor="memory-order">기록 정렬</label><select id="memory-order" className="mem-search" value={order} onChange={event => update({order:event.target.value})}><option value="recent">최근에 쓴 기록부터</option><option value="recorded">처음 쓴 기록부터</option><option value="event">사건 날짜순 · 모르면 맨 뒤</option></select>{unavailable && <p className="mem-status" role="status">이 환경에서는 그래프를 열 수 없어 기록을 목록으로 보여드립니다.</p>}<div className="mem-list">{sortBrainNodes(results.nodes, order).map(node => <a href={`/brain/${node.id}`} className="mem-row" key={node.id} onClick={event => {
         if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
@@ -188,9 +250,9 @@ export function BrainExplorer({ graph }: { graph: BrainGraph }) {
           select(node.id);
         }
       }}><strong>{node.title}</strong><small>{brainKindLabels[node.kind]} · {brainTopics[node.topic].label}</small><small>정리일 {node.recordedAt}{node.occurredOn ? ` · 사건 ${node.occurredOn}` : ""}</small><small>{node.summary}</small></a>)}</div></section>}
-      {!results.nodes.length && <div className="mem-empty"><p>이 조건에 맞는 기록이 없습니다.</p><Chip active={false} onClick={clearFilters}>필터 초기화</Chip></div>}
+      {!results.nodes.length && !waiting && search.text !== null && <div className="mem-empty"><p>이 조건에 맞는 기록이 없습니다.</p><Chip active={false} onClick={clearFilters}>필터 초기화</Chip></div>}
       {preview && <section className="mem-preview" aria-live="polite"><div className="mem-preview-kicker">{brainKindLabels[preview.kind]}</div><h3>{preview.title}</h3><p>{preview.summary.length > 128 ? `${preview.summary.slice(0,125)}…` : preview.summary}</p><small>클릭하시면 본문이 열립니다.</small></section>}
-      {selected && <MemoryDialog type="reader" onClose={() => select(null)}><div ref={readerRef} className="mem-detail-content" tabIndex={-1}><MemoryNote node={selected} graph={graph} select={id => select(id, true)} onClose={() => select(null)} /></div></MemoryDialog>}
+      {selected && <MemoryDialog type="reader" onClose={() => select(null)}><div ref={readerRef} className="mem-detail-content" tabIndex={-1}><BrainReader key={selected} id={selected} focusReader={() => readerRef.current?.focus({preventScroll:true})} select={id => select(id, true)} onClose={() => select(null)} /></div></MemoryDialog>}
     </section>
     {filtersOpen && <MemoryDialog type="filters" onClose={() => setFiltersOpen(false)}>{sidebar(true)}</MemoryDialog>}
   </div>;

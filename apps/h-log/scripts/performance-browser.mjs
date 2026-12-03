@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { writeFile } from 'node:fs/promises';
 import { verifyBrainDiscovery } from './brain-discovery.browser-check.mjs';
 import { verifyBrainWorkerRecovery } from './brain-layout.browser-check.mjs';
+import { verifyBrainPayload, verifyBrainReader, verifyBrainSearchRetry } from './brain-payload.browser-check.mjs';
 import { verifyBrainFrameWork } from './brain-frame.browser-check.mjs';
 
 async function chooseLayout(page,layout) {
@@ -83,6 +84,7 @@ export async function measureBrainBrowser(browser,origin,graph,output,checkAbort
 }
 
 export async function verifyProtectedUi(browser,origin,graph,output) {
+  await verifyBrainPayload(origin,graph);
   const discovery=await verifyBrainDiscovery(browser,origin,graph,output);
   for(const width of [1440,390,320]) {
     const context=await browser.newContext({viewport:{width,height:900},reducedMotion:'reduce',serviceWorkers:'block'});
@@ -100,10 +102,13 @@ export async function verifyProtectedUi(browser,origin,graph,output) {
       }
       await page.getByRole('searchbox',{name:'기록 검색'}).fill(graph.nodes[0].title);
       await page.keyboard.press('Enter');await page.getByRole('dialog',{name:'기록 읽기',exact:true}).waitFor();
+      await page.getByRole('article',{name:'선택한 기록'}).waitFor();
       await page.screenshot({path:join(output,`reader-${width}.png`)});
       await page.goBack();await page.getByRole('dialog',{name:'기록 읽기',exact:true}).waitFor({state:'hidden'});
       if(width===1440){
         await verifyBrainFrameWork(page,origin);
+        await verifyBrainReader(page,origin,graph);
+        await verifyBrainSearchRetry(page,origin);
         await verifyBrainWorkerRecovery(page,origin,graph);
       }
     } finally {await context.close();}

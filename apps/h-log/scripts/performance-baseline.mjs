@@ -63,7 +63,7 @@ async function main() {
     const packageJson=JSON.parse(await readFile(join(app,'package.json'),'utf8'));
     const sourceFiles=(await command('git',['ls-files','--','app','components','lib','migrations','public','package.json','package-lock.json','next.config.ts','Dockerfile'])).stdout.trim().split(/\r?\n/);
     const sourceHash=fingerprint(await Promise.all(sourceFiles.map(async path=>[path,fingerprint(await readFile(join(app,path),'base64'))])));
-    const harnessHash=fingerprint(await Promise.all(['performance-baseline.mjs','performance-fixtures.mjs','performance-browser.mjs','brain-frame.browser-check.mjs'].map(async path=>[path,await readFile(join(app,'scripts',path),'utf8')])));
+    const harnessHash=fingerprint(await Promise.all(['performance-baseline.mjs','performance-fixtures.mjs','performance-browser.mjs','brain-frame.browser-check.mjs','brain-payload.browser-check.mjs'].map(async path=>[path,await readFile(join(app,'scripts',path),'utf8')])));
     result.environment={commit:(await command('git',['rev-parse','HEAD'])).stdout.trim(),sourceHash,harnessHash,node:process.version,
       next:packageJson.dependencies.next,playwright:packageVersion,platform:platform(),cpu:cpus()[0].model,logicalCpus:cpus().length,memoryBytes:totalmem(),
       docker:await docker(['version','--format','{{.Server.Version}}']),dbImage:DB_IMAGE,appLimits:{cpus:2,memory:'2g'},dbLimits:{cpus:1,memory:'1g'}};
@@ -93,9 +93,9 @@ async function main() {
       await eventually(async()=>assert.equal((await fetch(origin+'/resume',{signal:AbortSignal.timeout(10000)})).status,200));return origin;
     }
     let requestNumber=0;
-    async function request(origin,path,expected=200) {
+    async function request(origin,path,expected=200,headers={}) {
       checkAbort();const started=performance.now();
-      const response=await fetch(origin+path,{headers:{'x-real-ip':`performance-${requestNumber++}`,'user-agent':'HLogLocalPerformance'},redirect:'manual',signal:AbortSignal.timeout(120000)});
+      const response=await fetch(origin+path,{headers:{'x-real-ip':`performance-${requestNumber++}`,'user-agent':'HLogLocalPerformance',...headers},redirect:'manual',signal:AbortSignal.timeout(120000)});
       const ttfb=performance.now()-started,body=await response.text(),elapsed=performance.now()-started;
       assert.equal(response.status,expected,path);assert(!body.includes('PERF_PRIVATE'),'Private fixture appeared in public response');
       return {ms:elapsed,ttfb,bytes:Buffer.byteLength(body)};
@@ -145,8 +145,10 @@ async function main() {
       const expected=await createBrainRepository(pool,{},selectPublicBrain(brainCatalog)).findPublicGraph();assert.deepEqual(expected,graph);
       const brainOriginals=async()=>fingerprint((await pool.query('select * from brain_note_versions order by note_id,revision')).rows);
       const before=await brainOriginals(),origin=await startWeb();
-      await request(origin,'/brain');await request(origin,'/brain?view=list&_rsc=perf');await request(origin,'/sitemap.xml');
-      result.publicResults.push({kind:'brain',count,sha256:fingerprint(graph),nodes:graph.nodes.map(n=>n.id),edgeCount:graph.edges.length});
+      const html=await request(origin,'/brain');
+      const rsc=await request(origin,'/brain?_rsc=perf',200,{RSC:'1'});
+      await request(origin,'/sitemap.xml');
+      result.publicResults.push({kind:'brain',count,sha256:fingerprint(graph),nodes:graph.nodes.map(n=>n.id),edgeCount:graph.edges.length,htmlBytes:html.bytes,rscBytes:rsc.bytes});
       if(count===28)result.ui=await verifyProtectedUi(browser,origin,graph,output);
       result.browser.push(...await measureBrainBrowser(browser,origin,graph,output,checkAbort));
       if(count===1000) {

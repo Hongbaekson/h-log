@@ -23,6 +23,7 @@ test("owner HTTP capture keeps originals private and publishes only confirmed sn
     kind: "question", topic: "reliability", basis: "question", tags: ["검증"],
     sources: [{ label: ` HTTP_SOURCE_${marker} `, href: " https://example.com/reference " }],
     questions: [` HTTP_QUESTION_${marker} `],
+    links: [{ target: "operable-backend", relation: "extends", reason: `HTTP_EDGE_${marker}` }],
   };
   const ownerPage = await fetch(`${origin}/admin/brain`, { headers: { authorization } });
   assert.equal(ownerPage.status, 200);
@@ -41,8 +42,9 @@ test("owner HTTP capture keeps originals private and publishes only confirmed sn
   const receipt = await saved.json();
   const { id } = receipt;
   const pending = { ...draft, originalText: `HTTP_PRIVATE_EDIT_${marker}`, publicBody: `HTTP_PENDING_BODY_${marker}`,
+    links: [{ target: "repeatable-work", relation: "revises", reason: `HTTP_PENDING_EDGE_${marker}` }],
     sources: [{ label: `HTTP_PENDING_SOURCE_${marker}`, href: "/resume" }], questions: [`HTTP_PENDING_QUESTION_${marker}`] };
-  const publicFields = value => [value.publicBody, value.sources[0].label.trim(), value.questions[0].trim()];
+  const publicFields = value => [value.publicBody, value.sources[0].label.trim(), value.questions[0].trim(), value.links[0].reason];
   async function checkPublic(published, selected, hidden) {
     for (const path of ["/brain", `/brain/${id}`, "/sitemap.xml"]) {
       for (const rsc of path === "/sitemap.xml" ? [false] : [false, true]) {
@@ -58,9 +60,37 @@ test("owner HTTP capture keeps originals private and publishes only confirmed sn
         for (const value of [draft.title, draft.originalText, pending.originalText, ...hidden]) assert(!body.includes(value), `${path}: private/unselected value leaked`);
         if (published) {
           assert(body.includes(id));
-          if (path !== "/sitemap.xml") for (const value of selected) assert(body.includes(value), `${path}: selected value missing`);
+          for (const value of selected) {
+            if (path === "/brain") assert(!body.includes(value), "Graph must omit reader fields");
+            else if (path !== "/sitemap.xml") assert(body.includes(value), `${path}: selected value missing`);
+          }
         } else if (path !== `/brain/${id}`) assert(!body.includes(id));
       }
+    }
+    const detail = await fetch(`${publicOrigin}/api/brain/notes/${id}`);
+    assert.equal(detail.status, published ? 200 : 404);
+    assert.match(detail.headers.get("cache-control"), /no-store/);
+    const reader = await detail.text();
+    const index = await fetch(`${publicOrigin}/api/brain/search-index?ids=${id}`);
+    assert.equal(index.status, 200);
+    assert.match(index.headers.get("cache-control"), /no-store/);
+    const words = await index.json();
+    assert.deepEqual(words.map(([key]) => key), published ? [id] : []);
+    for (const value of [draft.title, draft.originalText, pending.originalText, ...hidden]) {
+      assert(!reader.includes(value));
+      assert(!JSON.stringify(words).includes(value.toLowerCase()));
+    }
+    for (const value of selected) assert(reader.includes(value));
+    for (const version of [draft, pending]) {
+      const edge = version.links[0];
+      const incoming = await (await fetch(`${publicOrigin}/api/brain/notes/${edge.target}`)).json();
+      assert.equal(incoming.related.some(ref => ref.id === id && ref.incoming && ref.reason === edge.reason),
+        selected.includes(edge.reason), "Related notes must follow the same published revision");
+    }
+    if (published) {
+      assert(words[0][1].includes(selected[0].toLowerCase()));
+      assert(words[0][1].includes(selected[2].toLowerCase()));
+      assert(!words[0][1].includes(selected[1].toLowerCase()));
     }
   }
   assert.deepEqual(await (await post(initialCommand)).json(), receipt);

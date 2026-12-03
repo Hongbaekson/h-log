@@ -16,6 +16,19 @@ export function assertBrainNoteId(id: unknown): asserts id is string {
   if (typeof id !== "string" || !/^note-[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(id)) throw new Error("invalid_note_id");
 }
 
+// Both reads use the caller's repeatable-read snapshot. Each candidate's complete
+// published copy passes the same privacy check as the graph before links are exposed.
+export async function readPublishedBrainNeighborhood(reader: Pick<Pool, "query">, id: string, policy: BlogPrivacyScanPolicy, catalog: BrainGraph) {
+  const { rows } = await reader.query<{ public_node: BrainSnapshot }>(`
+    select n.public_node from brain_notes n where n.published_revision is not null and (
+      n.id = $1 or n.public_node->'links' @> jsonb_build_array(jsonb_build_object('target', $1::text))
+      or n.id in (select link->>'target' from brain_notes selected
+        cross join lateral jsonb_array_elements(selected.public_node->'links') link
+        where selected.id = $1 and selected.published_revision is not null))
+    order by n.created_at, n.id`, [id]);
+  return mergePublishedBrain(catalog, rows.map(row => row.public_node), policy);
+}
+
 export async function readPublishedBrainGraph(reader: Pick<Pool, "query">, policy: BlogPrivacyScanPolicy, catalog: BrainGraph) {
   const result = await reader.query<{ public_node: BrainSnapshot }>("select public_node from brain_notes where published_revision is not null order by created_at, id");
   return mergePublishedBrain(catalog, result.rows.map(row => row.public_node), policy);

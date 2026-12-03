@@ -1,8 +1,8 @@
-import { brainKindLabels, brainTopics, searchBrainNodes, type BrainGraph, type BrainNode } from "./brain.ts";
+import { brainKindLabels, brainTopics, searchBrainNodes, type BrainGraph, type BrainConnection, type BrainOverview, type BrainSummary, type BrainNode } from "./brain.ts";
 import { forceCenter, forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY, type SimulationNode } from "d3-force-3d";
 
 export type BrainLayout = "brain" | "free" | "topics" | "hierarchy" | "timeline";
-export type PositionedBrainNode = BrainNode & { x: number; y: number; z: number; degree: number };
+export type PositionedBrainNode = BrainSummary & { x: number; y: number; z: number; degree: number };
 export type BrainFilters = { query?: string; topic?: string; tag?: string; kinds?: string[]; relations?: string[]; basis?: string };
 
 // Stable animation phases use only public note IDs.
@@ -13,7 +13,7 @@ function hash(value: string) {
 }
 export function brainUnit(id: string, salt: number) { return (hash(`${id}.${salt}`) % 10000) / 10000; }
 
-export function prepareBrainLayout(graph: BrainGraph) {
+export function prepareBrainLayout(graph: BrainOverview) {
   const degrees = new Map<string, number>();
   for (const { from, to } of graph.edges) {
     degrees.set(from, (degrees.get(from) ?? 0) + 1);
@@ -86,7 +86,7 @@ export function positionNodes({ graph, degrees }: LayoutInput, positions: Float6
     degree: degrees.get(node.id) ?? 0 }));
 }
 
-export function layoutBrainGraph(graph: BrainGraph, layout: BrainLayout, spread: number) {
+export function layoutBrainGraph(graph: BrainOverview, layout: BrainLayout, spread: number) {
   return positionNodes(prepareBrainLayout(graph), coordinates(graph, layout, spread));
 }
 
@@ -144,7 +144,7 @@ export function createBrainLayoutCache(maxEntries?: number, maxBytes?: number) {
   };
 }
 
-export function filterBrainGraph(graph: BrainGraph, filters: BrainFilters, text?: ReadonlyMap<BrainNode, string>): BrainGraph {
+export function filterBrainGraph<N extends BrainSummary, E extends BrainConnection>(graph: BrainGraph<N, E>, filters: BrainFilters, text?: ReadonlyMap<N, string>): BrainGraph<N, E> {
   const nodes = searchBrainNodes(graph, filters, text).filter(node =>
     (!filters.tag || node.tags.includes(filters.tag)) &&
     (!filters.kinds?.length || filters.kinds.includes(node.kind)) &&

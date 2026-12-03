@@ -23,7 +23,8 @@
     {
       "step": 3,
       "name": "bounded-brain-payload",
-      "status": "pending"
+      "status": "completed",
+      "summary": "2026-12-04 초기 그래프는 요약과 연결만 전송한다. 현재 공개 사본의 본문·연결 지연 조회, 본문 검색 동등성, 공개 철회 및 300·1,000노드 전송량을 검증했다."
     }
   ]
 }

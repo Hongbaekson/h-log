@@ -23,7 +23,13 @@ export type BrainNode = {
 
 export type BrainRecord = BrainNode & { visibility: "public" | "private"; privateEvidence?: string };
 export type BrainEdge = { from: string; to: string; relation: BrainRelation; reason: string };
-export type BrainGraph = { nodes: BrainNode[]; edges: BrainEdge[] };
+export type BrainSummary = Pick<BrainNode, "id" | "title" | "summary" | "kind" | "topic" | "basis" | "recordedAt" | "occurredOn" | "tags">;
+export type BrainConnection = Pick<BrainEdge, "from" | "to" | "relation">;
+export type BrainGraph<N extends BrainSummary = BrainNode, E extends BrainConnection = BrainEdge> = { nodes: N[]; edges: E[] };
+export type BrainOverview = BrainGraph<BrainSummary, BrainConnection>;
+export type BrainRelated = Pick<BrainNode, "id" | "title"> & Pick<BrainEdge, "relation" | "reason"> & { incoming: boolean };
+export type BrainDetail = { node: BrainNode; related: BrainRelated[] };
+export const brainSearchBatchSize = 64;
 export type BrainCatalog = { nodes: BrainRecord[]; edges: (BrainEdge & { visibility: "public" | "private" })[] };
 export type BrainSearch = { query?: string; topic?: string; kind?: string };
 
@@ -83,19 +89,39 @@ export function selectPublicBrain(catalog: BrainCatalog): BrainGraph {
   return { nodes, edges };
 }
 
-function searchText(node: BrainNode) {
-  return [node.title, node.summary, ...node.tags, ...node.questions,
-    ...node.sections.flatMap(section => [section.heading, ...section.paragraphs]),
+export function summarizeBrainGraph(graph: BrainGraph): BrainOverview {
+  return {
+    nodes: graph.nodes.map(({ id, title, summary, kind, topic, basis, recordedAt, occurredOn, tags }) =>
+      ({ id, title, summary, kind, topic, basis, recordedAt, ...(occurredOn ? { occurredOn } : {}), tags })),
+    edges: graph.edges.map(({ from, to, relation }) => ({ from, to, relation })),
+  };
+}
+
+export function brainDetail(graph: BrainGraph, id: string): BrainDetail | undefined {
+  const node = findBrainNode(graph, id);
+  if (!node) return;
+  const titles = new Map(graph.nodes.map(n => [n.id, n.title]));
+  const related = graph.edges.filter(e => e.from === id || e.to === id).map(edge => {
+    const incoming = edge.to === id;
+    const other = incoming ? edge.from : edge.to;
+    return { id: other, title: titles.get(other)!, relation: edge.relation, reason: edge.reason, incoming };
+  });
+  return { node, related };
+}
+
+export function brainSearchText(node: BrainSummary & Partial<Pick<BrainNode, "questions" | "sections">>) {
+  return [node.title, node.summary, ...node.tags, ...(node.questions ?? []),
+    ...(node.sections ?? []).flatMap(section => [section.heading, ...section.paragraphs]),
   ].join(" ").normalize("NFKC").toLowerCase();
 }
 
-export function indexBrainGraph(graph: BrainGraph) {
-  const text = new Map<BrainNode, string>();
+export function indexBrainGraph<N extends BrainSummary>(graph: BrainGraph<N, BrainConnection>) {
+  const text = new Map<N, string>();
   const topics = new Map<string, number>(), kinds = new Map<string, number>(), bases = new Map<string, number>();
   const tags = new Map<string, number>(), relations = new Map<string, number>();
   function count(counts: Map<string, number>, key: string) { counts.set(key, (counts.get(key) ?? 0) + 1); }
   for (const node of graph.nodes) {
-    text.set(node, searchText(node));
+    text.set(node, brainSearchText(node));
     count(topics, node.topic);
     count(kinds, node.kind);
     count(bases, node.basis);
@@ -105,17 +131,17 @@ export function indexBrainGraph(graph: BrainGraph) {
   return { text, topics, kinds, bases, relations, tags: [...tags].sort((a,b) => b[1] - a[1]).slice(0,8) };
 }
 
-export function searchBrainNodes(graph: BrainGraph, search: BrainSearch, index?: ReadonlyMap<BrainNode, string>): BrainNode[] {
+export function searchBrainNodes<N extends BrainSummary>(graph: BrainGraph<N, BrainConnection>, search: BrainSearch, index?: ReadonlyMap<N, string>): N[] {
   const terms = (search.query ?? "").normalize("NFKC").toLowerCase().trim().split(/\s+/).filter(Boolean);
   return graph.nodes.filter((node) => {
     if (search.topic && search.topic !== "all" && node.topic !== search.topic) return false;
     if (search.kind && search.kind !== "all" && node.kind !== search.kind) return false;
     if (!terms.length) return true;
-    const text = index?.get(node) ?? searchText(node);
+    const text = index?.get(node) ?? brainSearchText(node);
     return terms.every((term) => text.includes(term));
   });
 }
 
-export function findBrainNode(graph: BrainGraph, id: string): BrainNode | undefined {
+export function findBrainNode<N extends BrainSummary>(graph: BrainGraph<N, BrainConnection>, id: string): N | undefined {
   return graph.nodes.find((node) => node.id === id);
 }

@@ -1,17 +1,16 @@
 import Link from "next/link";
 import { ArrowUpRight, Link2 } from "lucide-react";
 
-import { brainBasisLabels, brainKindLabels, brainRelationLabels, brainTopics, type BrainGraph, type BrainNode } from "@/lib/brain";
+import { brainBasisLabels, brainKindLabels, brainRelationLabels, brainTopics, type BrainRelated, type BrainNode } from "@/lib/brain";
 
-export function BrainNote({ node, graph, asPage = false, onSelect }: {
+export function BrainNote({ node, related, asPage = false, onSelect }: {
   node: BrainNode;
-  graph: BrainGraph;
+  related: BrainRelated[];
   asPage?: boolean;
   onSelect?: (id: string) => void;
 }) {
   const Heading = asPage ? "h1" : "h2";
   const basis = brainBasisLabels[node.basis];
-  const related = graph.edges.filter(edge => edge.from === node.id || edge.to === node.id);
 
   return (
     <article className="brain-note" aria-label="선택한 기록">
@@ -43,12 +42,11 @@ export function BrainNote({ node, graph, asPage = false, onSelect }: {
         <section className="brain-note-related" aria-label="연결된 기록">
           <h3><Link2 size={15} aria-hidden="true" /> 이어지는 생각 <span>{related.length}</span></h3>
           <ul>{related.map(edge => {
-            const other = graph.nodes.find(item => item.id === (edge.from === node.id ? edge.to : edge.from))!;
-            const content = <><span className="brain-related-title">{other.title}</span><span className="brain-related-reason">{edge.relation === "revises" && edge.to === node.id ? "이후 회고" : brainRelationLabels[edge.relation]} · {edge.reason}</span></>;
-            return <li key={`${edge.from}-${edge.to}-${edge.relation}`}>
+            const content = <><span className="brain-related-title">{edge.title}</span><span className="brain-related-reason">{edge.relation === "revises" && edge.incoming ? "이후 회고" : brainRelationLabels[edge.relation]} · {edge.reason}</span></>;
+            return <li key={`${edge.incoming}-${edge.id}-${edge.relation}`}>
               {onSelect
-                ? <button type="button" onClick={() => onSelect(other.id)}>{content}</button>
-                : <Link href={`/brain/${other.id}`}>{content}</Link>}
+                ? <button type="button" onClick={() => onSelect(edge.id)}>{content}</button>
+                : <Link href={`/brain/${edge.id}`}>{content}</Link>}
             </li>;
           })}</ul>
         </section>
