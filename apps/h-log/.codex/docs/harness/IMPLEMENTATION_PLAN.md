@@ -1,5 +1,7 @@
 # Implementation Plan: H-Log Harness Baseline
 
+2026-12-04 F5 Step 2 완료. 그래프를 다시 그릴 때 투영 좌표와 라벨 너비를 재사용하고 WebGL 정점 버퍼에 직접 기록한다. 다음은 F5 Step 3 그래프 요약과 본문 지연 조회다. [프레임 성능과 화면 비교](../../../phases/brain-performance/step2.md) · [다음 단계](../../../phases/brain-performance/step3.md)
+
 2026-12-02 F5 Step 1 완료. Brain의 첫 배치 계산 중에도 검색과 화면 이동을 사용할 수 있다. 연속 요청의 취소와 목록 복구를 개발·프로덕션에서 검증했다. 다음은 F5 Step 2 프레임별 작업량 절감이다. [Worker 검증과 측정값](../../../phases/brain-performance/step1.md) · [다음 단계](../../../phases/brain-performance/step2.md)
 
 2026-12-02 F5 Step 0 완료. Brain에서 같은 그래프 배치로 돌아가면 저장한 좌표를 복원하고 검색어 변경은 목록과 키보드 선택에 즉시 반영한다. 다음은 F5 Step 1의 최초 배치 계산 Worker 분리다. [좌표 동등성·입력 지연 검증](../../../phases/brain-performance/step0.md) · [다음 단계](../../../phases/brain-performance/step1.md)

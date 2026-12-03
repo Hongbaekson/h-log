@@ -143,6 +143,8 @@ body:has(.memory-page) > .site-header, body:has(.memory-page) > .site-footer { d
 .mem-detail .mem-status, .mem-catalog .mem-status { color: var(--mem-f2); }
 .mem-body a { text-decoration: underline; text-underline-offset: 3px; }
 .mem-node-targets { position: absolute; inset: 0; pointer-events: none; }
+/* The filter dialog owns keyboard focus. Keep drawing the canvas behind it. */
+.mem-app:has(> .mem-mobile-dialog:modal) .mem-node-targets { display: none; }
 .mem-node-target { position: absolute; left: 0; top: 0; width: 24px; height: 24px; border-radius: 50%; pointer-events: none; background: transparent; }
 .mem-node-target:focus-visible { outline: 2px solid #cbb8ec; outline-offset: 3px; }
 .mem-catalog { position: absolute; inset: 88px 24px 24px; overflow-y: auto; }

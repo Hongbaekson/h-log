@@ -18,6 +18,7 @@ import { brainCatalog } from '../lib/brain-catalog.ts';
 import { selectPublicBrain } from '../lib/brain.ts';
 import { BLOG_SIZES, BRAIN_SIZES, FIXTURE_DATE, BUDGETS, fingerprint, statistics, makeBlogFixture, makeBrainFixture } from './performance-fixtures.mjs';
 import { measureBrainBrowser, verifyProtectedUi } from './performance-browser.mjs';
+import { measureBrainFrames } from './brain-frame.browser-check.mjs';
 
 const app=resolve(dirname(fileURLToPath(import.meta.url)),'..');
 const run=promisify(execFile),require=createRequire(import.meta.url);
@@ -62,7 +63,7 @@ async function main() {
     const packageJson=JSON.parse(await readFile(join(app,'package.json'),'utf8'));
     const sourceFiles=(await command('git',['ls-files','--','app','components','lib','migrations','public','package.json','package-lock.json','next.config.ts','Dockerfile'])).stdout.trim().split(/\r?\n/);
     const sourceHash=fingerprint(await Promise.all(sourceFiles.map(async path=>[path,fingerprint(await readFile(join(app,path),'base64'))])));
-    const harnessHash=fingerprint(await Promise.all(['performance-baseline.mjs','performance-fixtures.mjs','performance-browser.mjs'].map(async path=>[path,await readFile(join(app,'scripts',path),'utf8')])));
+    const harnessHash=fingerprint(await Promise.all(['performance-baseline.mjs','performance-fixtures.mjs','performance-browser.mjs','brain-frame.browser-check.mjs'].map(async path=>[path,await readFile(join(app,'scripts',path),'utf8')])));
     result.environment={commit:(await command('git',['rev-parse','HEAD'])).stdout.trim(),sourceHash,harnessHash,node:process.version,
       next:packageJson.dependencies.next,playwright:packageVersion,platform:platform(),cpu:cpus()[0].model,logicalCpus:cpus().length,memoryBytes:totalmem(),
       docker:await docker(['version','--format','{{.Server.Version}}']),dbImage:DB_IMAGE,appLimits:{cpus:2,memory:'2g'},dbLimits:{cpus:1,memory:'1g'}};
@@ -148,6 +149,10 @@ async function main() {
       result.publicResults.push({kind:'brain',count,sha256:fingerprint(graph),nodes:graph.nodes.map(n=>n.id),edgeCount:graph.edges.length});
       if(count===28)result.ui=await verifyProtectedUi(browser,origin,graph,output);
       result.browser.push(...await measureBrainBrowser(browser,origin,graph,output,checkAbort));
+      if(count===1000) {
+        result.frames=[];
+        for(let sample=0;sample<3;sample++){checkAbort();result.frames.push(await measureBrainFrames(browser,origin,count));}
+      }
       assert.equal(await brainOriginals(),before);console.log('PASS brain '+count+' CPU and 24 browser samples');
     }
     result.completedAt=new Date().toISOString();

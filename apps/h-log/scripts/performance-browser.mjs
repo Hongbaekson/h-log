@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { writeFile } from 'node:fs/promises';
 import { verifyBrainDiscovery } from './brain-discovery.browser-check.mjs';
 import { verifyBrainWorkerRecovery } from './brain-layout.browser-check.mjs';
+import { verifyBrainFrameWork } from './brain-frame.browser-check.mjs';
 
 async function chooseLayout(page,layout) {
   if(await page.getByRole('button',{name:'필터 열기',exact:true}).isVisible())await page.getByRole('button',{name:'필터 열기',exact:true}).click();
@@ -101,7 +102,10 @@ export async function verifyProtectedUi(browser,origin,graph,output) {
       await page.keyboard.press('Enter');await page.getByRole('dialog',{name:'기록 읽기',exact:true}).waitFor();
       await page.screenshot({path:join(output,`reader-${width}.png`)});
       await page.goBack();await page.getByRole('dialog',{name:'기록 읽기',exact:true}).waitFor({state:'hidden'});
-      if(width===1440)await verifyBrainWorkerRecovery(page,origin,graph);
+      if(width===1440){
+        await verifyBrainFrameWork(page,origin);
+        await verifyBrainWorkerRecovery(page,origin,graph);
+      }
     } finally {await context.close();}
   }
   return {discoverySamples:discovery.length,layouts:5,widths:[1440,390,320],radar:true,readerAndHistory:true};

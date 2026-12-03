@@ -17,7 +17,8 @@
     {
       "step": 2,
       "name": "bounded-frame-work",
-      "status": "pending"
+      "status": "completed",
+      "summary": "2026-12-04 투영 좌표·라벨 너비·연결별 애니메이션 값을 재사용한다. 다섯 배치의 화면과 조작을 이전 빌드와 대조하고 1,000노드 프레임 비용을 측정했다."
     },
     {
       "step": 3,
