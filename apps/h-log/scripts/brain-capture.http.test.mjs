@@ -120,11 +120,24 @@ test("owner HTTP capture keeps originals private and publishes only confirmed sn
     assert.deepEqual(note.actions.map(action => action.action), ["save", "publish", "save"]);
     assert.equal((await post({ action: "unpublish", id, revision: 2, ...meta(2) })).status, 409);
     assert.deepEqual(await (await post(initialCommand)).json(), receipt);
-    assert.equal(note.history.length, 2);
-    assert.equal(note.history[1].draft.originalText, draft.originalText);
+    assert.equal(Object.hasOwn(note, "history"), false);
+    const history = await (await fetch(`${api}?view=history&id=${id}`, { headers })).json();
+    assert.deepEqual(history.versions.map(item => item.revision), [2, 1]);
+    assert(!JSON.stringify(history).includes(draft.originalText));
+    for (const path of [`?view=history&id=${id}`, `?id=${id}&revision=1`]) {
+      const denied = await fetch(api + path);
+      assert.equal(denied.status, 401);
+      assert.match(denied.headers.get("cache-control"), /no-store/);
+    }
+    const original = await fetch(`${api}?id=${id}&revision=1`, { headers });
+    assert.equal(original.status, 200);
+    assert.match(original.headers.get("cache-control"), /no-store/);
+    const { version } = await original.json();
+    assert.equal((await fetch(`${api}?id=${id}&revision=999`, { headers })).status, 404);
+    assert.equal(version.draft.originalText, draft.originalText);
     assert.equal(note.publishedRevision, 1);
     assert.deepEqual(note.draft.sources, pending.sources); assert.deepEqual(note.draft.questions, pending.questions);
-    assert.deepEqual(note.history[1].draft.sources, draft.sources); assert.deepEqual(note.history[1].draft.questions, draft.questions);
+    assert.deepEqual(version.draft.sources, draft.sources); assert.deepEqual(version.draft.questions, draft.questions);
     assert.equal((await post({ action: "publish", id, revision: 2, confirmed: true, ...meta(3) })).status, 200);
     await checkPublic(true, publicFields(pending), publicFields(draft));
     const risky = { ...pending, sources: [{ label: "someone@example.com" }], questions: [`HTTP_BLOCKED_QUESTION_${marker}`] };

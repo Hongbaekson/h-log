@@ -1,8 +1,10 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
+import { suggestBrainLinks, type BrainCandidate, type SuggestionInput } from "./brain-suggestions.ts";
+import { ownerListQuery } from "./brain-owner-pages.ts";
 import type { BrainGraph } from "./brain.ts";
 import { mergePublishedBrain } from "./brain-curation.ts";
-import { parseBrainCommand, parseBrainDraft, toPublicBrainNode, type BrainAction, type BrainCommand, type BrainCommandReceipt, type BrainDraft, type BrainNoteSummary, type BrainOwnerNote, type BrainSnapshot } from "./brain-capture.ts";
+import { parseBrainCommand, parseBrainDraft, toPublicBrainNode, type BrainAction, type BrainCommand, type BrainCommandReceipt, type BrainDraft, type BrainNoteSummary, type BrainNotesPage, type BrainHistoryPage, type BrainRevision, type BrainOwnerNote, type BrainSnapshot } from "./brain-capture.ts";
 import type { BlogPrivacyScanPolicy } from "./blog-privacy-scanner.ts";
 import { brainReviewDetail, parseBrainReview, type BrainReviewEntry, type BrainReviewInput, type BrainReviewItem, type BrainReviewQuery, type BrainReviewQueue } from "./brain-review.ts";
 
@@ -147,10 +149,13 @@ export function createBrainRepository(pool: Pool, policy: BlogPrivacyScanPolicy 
     async getOwnerNote(id: string): Promise<BrainOwnerNote | null> {
       assertBrainNoteId(id);
       const result = await pool.query<{
-        current_revision: number; command_revision: number; published_revision: number | null; revision: number; draft: BrainDraft; created_at: Date;
-      }>(`select n.current_revision, n.command_revision, n.published_revision, v.revision, v.draft, v.created_at
-          from brain_notes n join brain_note_versions v on v.note_id = n.id
-          where n.id = $1 order by v.revision desc`, [id]);
+        current_revision: number; command_revision: number; published_revision: number | null; draft: BrainDraft; created_at: Date; linked: { id: string; title: string }[];
+      }>(`select n.current_revision, n.command_revision, n.published_revision, v.draft, n.created_at,
+            array(select jsonb_build_object('id', t.id, 'title', tv.draft->>'title')
+              from jsonb_array_elements(v.draft->'links') l join brain_notes t on t.id=l->>'target'
+              join brain_note_versions tv on tv.note_id=t.id and tv.revision=t.current_revision) as linked
+          from brain_notes n join brain_note_versions v on v.note_id=n.id and v.revision=n.current_revision
+          where n.id=$1`, [id]);
       const current = result.rows[0];
       if (!current) return null;
       const reviews = await pool.query<Omit<BrainReviewEntry, "recordedAt"> & { recordedAt: Date }>(`select revision, command_revision as "commandRevision", result, memo, recorded_at as "recordedAt"
@@ -163,19 +168,56 @@ export function createBrainRepository(pool: Pool, policy: BlogPrivacyScanPolicy 
       return {
         id, revision: current.current_revision, commandRevision: current.command_revision, publishedRevision: current.published_revision,
         title: current.draft.title, draft: current.draft,
-        createdAt: result.rows.at(-1)!.created_at.toISOString(), occurredOn: current.draft.occurredOn,
+        createdAt: current.created_at.toISOString(), occurredOn: current.draft.occurredOn,
         tags: current.draft.tags, topic: current.draft.topic, links: current.draft.links,
-        history: result.rows.map(row => ({ revision: row.revision, draft: row.draft, createdAt: row.created_at.toISOString() })),
+        linked: current.linked,
         actions: actions.rows.map(row => ({ ...row, createdAt: row.createdAt.toISOString() })),
         review: brainReviewDetail(current.current_revision, reviews.rows.map(row => ({ ...row, recordedAt: row.recordedAt.toISOString() }))),
       };
     },
-    async listOwnerNotes(): Promise<BrainNoteSummary[]> {
-      const result = await pool.query(`select n.id, n.current_revision as revision, n.command_revision as "commandRevision", n.published_revision as "publishedRevision", v.draft->>'title' as title,
-        n.created_at as "createdAt", v.draft->>'occurredOn' as "occurredOn", v.draft->'tags' as tags, v.draft->>'topic' as topic, v.draft->'links' as links
-        from brain_notes n join brain_note_versions v on v.note_id = n.id and v.revision = n.current_revision
-        order by n.updated_at desc, n.id`);
-      return result.rows.map(row => ({ ...row, createdAt: row.createdAt.toISOString() }));
+    async getOwnerRevision(id: string, revision: number): Promise<BrainRevision | null> {
+      assertBrainNoteId(id);
+      const { rows } = await pool.query("select revision, created_at, draft from brain_note_versions where note_id=$1 and revision=$2", [id, revision]);
+      return rows.length ? { revision, createdAt: rows[0].created_at.toISOString(), draft: rows[0].draft } : null;
+    },
+    async listOwnerHistory(id: string, before: number | null = null): Promise<BrainHistoryPage> {
+      assertBrainNoteId(id);
+      const { rows } = await pool.query("select revision, created_at from brain_note_versions where note_id=$1 and ($2::int is null or revision<$2) order by revision desc limit 21", [id, before]);
+      return { versions: rows.slice(0, 20).map(row => ({ revision: row.revision, createdAt: row.created_at.toISOString() })),
+        nextCursor: rows.length > 20 ? `${id}:${rows[19].revision}` : null };
+    },
+    async suggestOwnerLinks(draft: SuggestionInput, currentId?: string) {
+      let best: BrainCandidate[] = catalog.nodes;
+      let after = "";
+      for (;;) {
+        const { rows } = await pool.query<BrainCandidate>(`select n.id, v.draft->>'title' as title, v.draft->'tags' as tags, v.draft->>'topic' as topic
+          from brain_notes n join brain_note_versions v on v.note_id=n.id and v.revision=n.current_revision
+          where n.id>$1 order by n.id limit 100`, [after]);
+        const candidates = [...best, ...rows];
+        const suggestions = suggestBrainLinks(draft, candidates, currentId);
+        if (rows.length < 100) return suggestions;
+        const keep = new Set(suggestions.links.map(item => item.id));
+        best = candidates.filter(item => keep.has(item.id));
+        after = rows[rows.length - 1].id;
+      }
+    },
+    async listOwnerNotes(query = ownerListQuery()): Promise<BrainNotesPage> {
+      const { anchor } = query;
+      const { rows } = await pool.query<BrainNoteSummary & { day: string; stamp: string }>(`with summaries as (
+        select n.id, n.current_revision as revision, n.command_revision as "commandRevision", n.published_revision as "publishedRevision",
+          v.draft->>'title' as title, n.created_at as "createdAt", v.draft->>'occurredOn' as "occurredOn", v.draft->'tags' as tags, v.draft->>'topic' as topic,
+          case when $1='event' then coalesce(nullif(v.draft->>'occurredOn',''),'z') else '' end as day,
+          (extract(epoch from n.created_at)*1000000)::bigint * (case when $1='recent' then -1 else 1 end) as stamp
+        from brain_notes n join brain_note_versions v on v.note_id=n.id and v.revision=n.current_revision
+        where ($2='' or strpos(lower(normalize(concat(v.draft->>'title',' ',array_to_string(array(select jsonb_array_elements_text(v.draft->'tags')),' ')), NFKC)), $2)>0)
+          and ($3::text is null or v.draft->'links' @> jsonb_build_array(jsonb_build_object('target',$3::text,'relation','revises')))
+      ) select * from summaries where $4::text is null or (day,stamp,id)>($4,$5::bigint,$6::text)
+        order by day, stamp, id limit 21`, [query.order, query.q, query.revises, anchor?.day, anchor?.stamp, anchor?.id]);
+      const last = rows[19];
+      return { notes: rows.slice(0, 20).map(row => ({
+        id: row.id, revision: row.revision, commandRevision: row.commandRevision, publishedRevision: row.publishedRevision,
+        createdAt: new Date(row.createdAt).toISOString(), occurredOn: row.occurredOn, title: row.title, tags: row.tags, topic: row.topic,
+      })), nextCursor: rows.length > 20 ? [query.scope, last.day, last.stamp, last.id].join(":") : null };
     },
     findPublicGraph() {
       return readPublishedBrainGraph(pool, policy, catalog);

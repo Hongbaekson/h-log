@@ -100,3 +100,17 @@ test("command identity is validated before storage and feature-off never opens s
   const off = await handleBrainCaptureRequest(new Request(url, { headers }), unavailable, { ...environment, HLOG_BRAIN_DATABASE_ENABLED: "0" });
   assert.equal(off.status, 404);
 });
+
+test("owner history rejects invalid revisions and cross-note cursors before storage", async () => {
+  const id = "note-12345678-1234-1234-1234-123456789abc";
+  for (const query of [`id=${id}&revision=0`, `id=${id}&revision=2147483648`,
+    `view=history&id=${id}&after=note-12345678-1234-1234-1234-123456789abd:2`, "order=recent&after=bad"]) {
+    let accessed = false;
+    const response = await handleBrainCaptureRequest(new Request(url + "?" + query, { headers }), () => {
+      accessed = true; throw new Error("unexpected read");
+    }, environment);
+    assert.equal(response.status, 400, query);
+    assert.equal(accessed, false);
+    assert.match(response.headers.get("cache-control")!, /no-store/);
+  }
+});

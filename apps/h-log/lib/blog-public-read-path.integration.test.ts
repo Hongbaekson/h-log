@@ -68,7 +68,7 @@ test("managed Brain sources follow current Blog and Brain publication without re
       } finally { await pool.query("alter table unavailable_posts rename to posts"); }
       assert.equal((await load()).nodes[0].sources[0].href, "/blog/connected-article");
       assert.equal(await snapshot(), before);
-      assert.equal((await brain.getOwnerNote(receipt.id))!.history.length, 2);
+      assert.equal((await brain.listOwnerHistory(receipt.id)).versions.length, 2);
       await brain.unpublish(receipt.id, 2, meta(3));
       assert.deepEqual(getPublicPostBrainLinks("connected-article", await blog.findPublicBlogContent(), await load()), []);
     } finally { await pool.end(); }

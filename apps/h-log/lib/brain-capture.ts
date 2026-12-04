@@ -95,7 +95,9 @@ export type BrainCommandReceipt = { id: string; revision: number; commandRevisio
 export type BrainAction = { action: "save" | "publish" | "unpublish" | "review"; revision: number; commandRevision: number; createdAt: string };
 export type BrainNoteSummary = { id: string; title: string; revision: number; commandRevision: number; publishedRevision: number | null; createdAt: string; occurredOn?: string; tags: string[]; topic: BrainTopic; links?: BrainLink[] };
 export type BrainRevision = { revision: number; draft: BrainDraft; createdAt: string };
-export type BrainOwnerNote = BrainNoteSummary & { draft: BrainDraft; history: BrainRevision[]; actions: BrainAction[]; review: BrainReviewDetail };
+export type BrainHistoryPage = { versions: Omit<BrainRevision, "draft">[]; nextCursor: string | null };
+export type BrainNotesPage = { notes: BrainNoteSummary[]; nextCursor: string | null };
+export type BrainOwnerNote = BrainNoteSummary & { draft: BrainDraft; linked: { id: string; title: string }[]; actions: BrainAction[]; review: BrainReviewDetail };
 
 export function parseBrainCommand(input: { commandId?: unknown; commandRevision?: unknown }): BrainCommand {
   if (input.commandId === undefined || input.commandRevision === undefined) throw new Error("command_metadata_required");

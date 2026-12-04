@@ -237,7 +237,7 @@ Step 1은 parser/public projection 단위 RED부터 시작해 기존 `npm run te
 | --- | --- |
 | [Brain 입력](../../../lib/brain-capture.ts), [공개 사본](../../../lib/brain-curation.ts) | `sources/questions`는 draft의 선택 필드다. 질문별 해결 상태·자료 날짜·수동 확인 기록은 없다. 공개 DTO에 재검토 필드를 넣지 않는다 |
 | [저장소](../../../lib/brain-postgres-repository.ts), [004](../../../migrations/004_brain_capture.sql)·[006](../../../migrations/006_brain_admin_commands.sql) | `(note_id, revision)`의 원문 이력은 불변이다. 명령 UUID 예약→note 잠금→revision/commandRevision 비교→상태와 감사 commit을 재사용한다 |
-| [관리자 페이지](../../../app/admin/brain/page.tsx), [편집기](../../../components/brain/BrainCapture.tsx), [HTTP](../../../lib/brain-capture-http.ts) | 기존 목록·원문 이력은 전체 조회, 감사 이력은 최근 20개다. 새 재검토 목록만 제한 조회로 추가하며 기존 전체 목록/이력 개선은 [F6 Step 0](../../../phases/owner-asset-performance/step0.md)로 남긴다 |
+| [관리자 페이지](../../../app/admin/brain/page.tsx), [편집기](../../../components/brain/BrainCapture.tsx), [HTTP](../../../lib/brain-capture-http.ts) | 재검토 목록과 감사 이력은 최근 20개다. [F6 Step 0](../../../phases/owner-asset-performance/step0.md)에서 관리자 목록·수정 이력에 페이지 조회를 적용하고 선택한 버전의 원문을 별도로 읽도록 했다 |
 | [owner 인증](../../../lib/admin-owner.ts), [Brain 인증](../../../lib/brain-owner.ts) | 관리자 flag·키·Host/Origin·Brain DB flag와 private/no-store 헤더를 그대로 사용한다 |
 | [Blog editorial](../../../lib/blog-editorial.ts), [Blog 검토](../../../lib/blog-admin-review.ts) | 공개 검증일/수정일은 작성자가 정한 메타데이터다. 관리자 검토의 버전/hash 및 자료 수집 시각과 같은 의미가 아니다 |
 | [감사 조회](../../../lib/blog-admin-operations.ts), [migration runner](../../../scripts/blog-migrations.mjs) | 새 `review` action의 한국어 label과 테이블 inventory를 후속 구현에서 함께 갱신한다. 감사 화면에 짧은 비공개 메모를 복제하지 않는다 |

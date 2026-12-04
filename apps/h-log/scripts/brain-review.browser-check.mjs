@@ -58,7 +58,8 @@ export async function verifyBrainReview(browser, { adminOrigin, publicOrigin, ow
         assert((await section.innerText()).includes("상태: 확인 완료"));
         const detail = await (await context.request.get(adminOrigin + "/admin/brain/records?id=" + initial.id, { headers })).json();
         assert.equal(detail.note.review.history.length, 3); assert.equal(detail.note.publishedRevision, null);
-        assert.equal(detail.note.history.at(-1).draft.originalText, draft.originalText);
+        const first = await (await context.request.get(`${adminOrigin}/admin/brain/records?id=${initial.id}&revision=1`, { headers })).json();
+        assert.equal(first.version.draft.originalText, draft.originalText);
       }
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
       await section.screenshot({ path: join(output, `review-${width}-${javaScriptEnabled}.png`) });

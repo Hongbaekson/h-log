@@ -5,6 +5,8 @@ import pg from "pg";
 import { runBlogMigrations } from "../scripts/blog-migrations.mjs";
 import { createBrainRepository } from "./brain-postgres-repository.ts";
 
+import { historyBefore, ownerListQuery } from "./brain-owner-pages.ts";
+
 const meta = (commandRevision: number) => ({ commandId: randomUUID(), commandRevision });
 const databaseUrl = process.env.DATABASE_URL;
 const draft = {
@@ -12,6 +14,74 @@ const draft = {
   publicTitle: "공개용 질문", publicSummary: "다시 확인할 내용", publicBody: "공개용으로 따로 쓴 메모",
   kind: "question", topic: "reliability", basis: "question", tags: ["복구"],
 };
+
+test("owner pages bound long histories and preserve cross-page search, links and ordering", { skip: !databaseUrl && "DATABASE_URL is required" }, async () => {
+  const url = new URL(databaseUrl!);
+  const name = `hlog_brain_${randomUUID().replaceAll("-", "")}`;
+  const adminUrl = new URL(url); adminUrl.pathname = "/postgres";
+  const admin = new pg.Client({ connectionString: adminUrl.toString() });
+  await admin.connect(); await admin.query(`create database ${name}`);
+  url.pathname = `/${name}`;
+  const pool = new pg.Pool({ connectionString: url.toString() });
+  try {
+    await runBlogMigrations(url.toString());
+    const repository = createBrainRepository(pool);
+    const { id } = await repository.saveDraft(draft, undefined, 0, meta(0));
+    await repository.publish(id, 1, true, meta(1));
+    const first = await repository.getOwnerNote(id);
+    for (let n = 2; n <= 201; n++) {
+      await repository.saveDraft({ ...draft, originalText: "long " + n + " " + "x".repeat(16000) }, id, n - 1, meta(n));
+    }
+    const current = await repository.getOwnerNote(id);
+    assert.equal(current?.publishedRevision, 1);
+    assert.equal(current?.revision, 201);
+    assert.equal(current?.createdAt, first?.createdAt);
+    assert(!JSON.stringify(current).includes(draft.originalText.trim()));
+    assert(Buffer.byteLength(JSON.stringify(current)) < 24000);
+    const history = await repository.listOwnerHistory(id);
+    assert.equal(history.versions.length, 20);
+    assert.equal(history.versions[0].revision, 201);
+    assert(!JSON.stringify(history).includes("originalText"));
+    assert.notEqual(current?.createdAt, history.versions[0].createdAt);
+    const tail = await repository.listOwnerHistory(id, historyBefore(id, history.nextCursor));
+    assert.equal(tail.versions[0].revision, 181);
+    assert.deepEqual((await repository.getOwnerRevision(id, 1))?.draft, draft);
+
+    const ids: string[] = [];
+    for (let i = 0; i < 25; i++) {
+      const note = await repository.saveDraft({ ...draft, title: "기록 " + i, tags: ["Ｐage%_"], occurredOn: i % 2 ? "2020-01-01" : "",
+        links: [{ target: id, relation: "revises", reason: "회고" }] }, undefined, 0, meta(0));
+      ids.push(note.id);
+    }
+    await pool.query("update brain_notes set created_at='2020-01-01' where id=any($1::text[])", [ids]);
+    for (const order of ["recent", "recorded", "event"]) {
+      const params = new URLSearchParams({ q: "page%_", order, revises: id });
+      const page = await repository.listOwnerNotes(ownerListQuery(params));
+      assert.equal(page.notes.length, 20);
+      assert(page.nextCursor);
+      params.set("after", page.nextCursor);
+      const next = await repository.listOwnerNotes(ownerListQuery(params));
+      assert.equal(next.nextCursor, null);
+      const ordered = [...page.notes, ...next.notes].map(note => note.id);
+      const expected = order === "event" ? [...ids.filter((_, i) => i % 2).sort(), ...ids.filter((_, i) => !(i % 2)).sort()] : [...ids].sort();
+      assert.deepEqual(ordered, expected);
+      params.set("q", "changed");
+      assert.throws(() => ownerListQuery(params), /invalid_owner_query/);
+    }
+    assert.deepEqual((await repository.getOwnerNote(ids[24]))?.linked, [{ id, title: draft.title }]);
+    for (let i = 0; i < 80; i++) await repository.saveDraft(draft, undefined, 0, meta(0));
+    const lastId = (await pool.query("select max(id) as id from brain_notes")).rows[0].id;
+    const last = (await repository.getOwnerNote(lastId))!;
+    await repository.saveDraft({ ...last.draft, title: "다른 페이지의 후보", tags: ["제안"] }, last.id, last.revision, meta(last.commandRevision));
+    const suggestions = await repository.suggestOwnerLinks({ title: "다른 페이지의 후보", publicTitle: "", tags: [], topic: "tools" });
+    assert.equal(suggestions.links[0].id, lastId);
+    assert(suggestions.tags.includes("제안"));
+    assert.equal(await repository.getOwnerRevision(ids[24], 2), null);
+    assert.throws(() => historyBefore(ids[24], history.nextCursor), /invalid_owner_query/);
+  } finally {
+    await pool.end(); await admin.query(`drop database ${name}`); await admin.end();
+  }
+});
 
 test("provenance versions retain selected snapshots and replay pre-provenance command receipts", { skip: !databaseUrl && "DATABASE_URL is required" }, async () => {
   const url = new URL(databaseUrl!);
@@ -87,13 +157,13 @@ test("provenance versions retain selected snapshots and replay pre-provenance co
     await repository.publish(oldReceipt.id, 4, true, meta(6));
     const cleared = (await repository.findPublicGraph()).nodes[0];
     assert.deepEqual(cleared.sources, []); assert.deepEqual(cleared.questions, []);
-    assert.deepEqual((await repository.getOwnerNote(oldReceipt.id))!.history.map(item => item.draft), [version4, version3, version2, draft]);
+    assert.deepEqual(await Promise.all((await repository.listOwnerHistory(oldReceipt.id)).versions.map(async item => (await repository.getOwnerRevision(oldReceipt.id, item.revision))!.draft)), [version4, version3, version2, draft]);
     assert.deepEqual(await repository.saveDraft(draft, undefined, 0, oldCommand), oldReceipt);
     const audit = await pool.query("select * from admin_actions where target_id=$1", [oldReceipt.id]);
     assert.equal(audit.rowCount, 7); assert.doesNotMatch(JSON.stringify(audit.rows), /PRIVATE_|someone@example|reference|다시 확인/);
     await repository.unpublish(oldReceipt.id, 4, meta(7));
     assert.deepEqual((await repository.findPublicGraph()).nodes, []);
-    assert.equal((await repository.getOwnerNote(oldReceipt.id))!.history.length, 4);
+    assert.equal((await repository.listOwnerHistory(oldReceipt.id)).versions.length, 4);
   } finally {
     await pool.end(); await admin.query(`drop database ${name}`); await admin.end();
   }
@@ -124,7 +194,7 @@ test("Brain capture preserves history, explicitly publishes snapshots and reject
     assert.deepEqual(await repository.saveDraft(Object.fromEntries(Object.entries(draft).reverse()), undefined, 0, command), first);
     assert.equal(first.revision, 1);
     assert.equal((await repository.getOwnerNote(first.id))?.draft.originalText, draft.originalText);
-    assert.equal((await repository.listOwnerNotes())[0].title, draft.title);
+    assert.equal((await repository.listOwnerNotes()).notes[0].title, draft.title);
     assert.deepEqual((await repository.findPublicGraph()).nodes, []);
     await assert.rejects(repository.publish(first.id, 1, false, meta(1)), /publication_confirmation_required/);
     await repository.publish(first.id, 1, true, meta(1));
@@ -137,16 +207,16 @@ test("Brain capture preserves history, explicitly publishes snapshots and reject
     assert.deepEqual((await repository.findPublicGraph()).nodes, publicBefore);
     await assert.rejects(repository.saveDraft(draft, first.id, 1, meta(2)), /revision_conflict/);
     await assert.rejects(repository.publish(first.id, 1, true, meta(1)), /revision_conflict/);
-    const history = (await repository.getOwnerNote(first.id))!.history;
+    const history = (await repository.listOwnerHistory(first.id)).versions;
     assert.deepEqual(history.map(version => version.revision), [2, 1]);
-    assert.equal(history[1].draft.originalText, draft.originalText);
+    assert.equal((await repository.getOwnerRevision(first.id, history[1].revision))?.draft.originalText, draft.originalText);
     await assert.rejects(pool.query("update brain_note_versions set draft = '{}' where note_id = $1", [first.id]), /brain_history_is_immutable/);
     await assert.rejects(pool.query("delete from brain_note_versions where note_id = $1", [first.id]), /brain_history_is_immutable/);
 
     await pool.query("alter table brain_note_versions add constraint test_reject check (draft->>'title' <> 'reject')");
     await assert.rejects(repository.saveDraft({ ...draft, title: "reject" }, first.id, 2, meta(3)));
     assert.equal((await repository.getOwnerNote(first.id))?.revision, 2);
-    assert.equal((await repository.getOwnerNote(first.id))?.history.length, 2);
+    assert.equal((await repository.listOwnerHistory(first.id)).versions.length, 2);
 
     const attempts = await Promise.allSettled([
       repository.saveDraft({ ...draft, title: "동시 수정 A" }, first.id, 2, meta(3)),
@@ -159,7 +229,7 @@ test("Brain capture preserves history, explicitly publishes snapshots and reject
     assert.deepEqual((await restricted.findPublicGraph()).nodes, []);
     await repository.unpublish(first.id, 3, meta(4));
     assert.deepEqual((await repository.findPublicGraph()).nodes, []);
-    assert.equal((await repository.getOwnerNote(first.id))?.history.length, 3);
+    assert.equal((await repository.listOwnerHistory(first.id)).versions.length, 3);
     assert.equal((await repository.getOwnerNote(first.id))?.publishedRevision, null);
 
     const risky = await repository.saveDraft({ ...draft, publicBody: "http://service.internal/private" }, undefined, 0, meta(0));
@@ -172,8 +242,8 @@ test("Brain capture preserves history, explicitly publishes snapshots and reject
     assert.equal((await repository.findPublicGraph()).edges.length, 0);
     await repository.publish(first.id, 3, true, meta(5));
     assert.deepEqual((await repository.findPublicGraph()).edges, [{ from: reflection.id, to: first.id, relation: "revises", reason: "당시 판단을 다시 살펴봤다." }]);
-    assert.equal((await repository.getOwnerNote(first.id))?.history[2].draft.originalText, draft.originalText);
-    assert.equal((await repository.listOwnerNotes()).find(n => n.id === reflection.id)?.occurredOn, "2025-04-03");
+    assert.equal((await repository.getOwnerRevision(first.id, 1))?.draft.originalText, draft.originalText);
+    assert.equal((await repository.listOwnerNotes()).notes.find(n => n.id === reflection.id)?.occurredOn, "2025-04-03");
     await assert.rejects(repository.saveDraft({ ...draft, links: [{ target: "missing-record", relation: "extends", reason: "이유" }] }, undefined, 0, meta(0)), /invalid_link/);
     await assert.rejects(repository.saveDraft({ ...draft, links: [{ target: reflection.id, relation: "revises", reason: "이유" }] }, reflection.id, 1, meta(2)), /invalid_link/);
     await repository.unpublish(first.id, 3, meta(6));

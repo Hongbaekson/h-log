@@ -4,49 +4,24 @@ import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type
 import { useRouter } from "next/navigation";
 import { brainReviewStatusLabels, parseBrainReview, type BrainReviewInput } from "@/lib/brain-review";
 import { brainBasisLabels, brainKindLabels, brainRelationLabels, brainTopics, publicSourceHref, type BrainBasis, type BrainGraph, type BrainKind, type BrainRelation, type BrainTopic } from "@/lib/brain";
-import { parseBrainDraft, toPublicBrainNode, type BrainCommand, type BrainDraft, type BrainNoteSummary, type BrainOwnerNote, type BrainSnapshot } from "@/lib/brain-capture";
-import { sortBrainNodes, type BrainOrder } from "@/lib/brain-curation";
-import { suggestBrainLinks, type BrainSuggestions } from "@/lib/brain-suggestions";
+import { parseBrainDraft, toPublicBrainNode, type BrainCommand, type BrainDraft, type BrainNoteSummary, type BrainNotesPage, type BrainLink, type BrainOwnerNote, type BrainSnapshot } from "@/lib/brain-capture";
+import { LaterReflections, OwnerHistory, PageNav, ReadStatus, useOwnerRead } from "./OwnerPages";
+import { messages, request, RequestError } from "./owner-records";
+import type { BrainOrder } from "@/lib/brain-curation";
+import type { BrainSuggestions } from "@/lib/brain-suggestions";
 
 const emptyDraft: BrainDraft = {
   title: "", originalText: "", publicTitle: "", publicSummary: "", publicBody: "",
   kind: "reflection", topic: "principles", basis: "profile", tags: [], occurredOn: "", shareOccurredOn: false, links: [],
 };
-const messages: Record<string, string> = {
-  invalid_review: "다시 확인할 이유와 메모 길이(500자 이내)를 확인해 주세요.",
-  invalid_draft: "제목과 원문, 출처·질문의 빈 값이나 중복, 각 항목의 길이를 확인해 주세요.",
-  invalid_link: "자기 자신이나 없는 기록에는 연결할 수 없습니다. 연결 대상을 다시 골라 주세요.",
-  public_copy_required: "공개용 제목·요약·본문을 모두 적어 주세요.",
-  public_copy_blocked: "공개용 내용에 연락처, 내부 주소나 비공개 식별자가 있는지 확인해 주세요.",
-  revision_conflict: "다른 창에서 먼저 수정했습니다. 입력한 내용을 따로 보관한 뒤 기록을 다시 열어 주세요.",
-  request_too_large: "입력한 내용이 너무 깁니다. 기록을 나눠서 저장해 주세요.",
-  storage_unavailable: "저장소에 연결하지 못했습니다. 입력한 내용은 이 화면에 남아 있습니다.",
-  command_metadata_required: "화면이 이전 버전입니다. 입력한 내용을 따로 보관한 뒤 새로고침해 주세요.",
-  invalid_command_metadata: "요청을 확인할 수 없습니다. 입력한 내용을 따로 보관한 뒤 새로고침해 주세요.",
-  command_revision_conflict: "다른 창에서 저장하거나 공개 여부를 바꿨습니다. 입력한 내용을 따로 보관한 뒤 기록을 다시 열어 주세요.",
-  command_conflict: "같은 요청으로 다른 내용을 보낼 수 없습니다. 입력한 내용을 따로 보관한 뒤 기록을 다시 열어 주세요.",
-};
 type CaptureCommand = BrainCommand & { action: "save" | "publish" | "unpublish" | "review"; id?: string; revision: number; draft?: BrainDraft; confirmed?: boolean; review?: BrainReviewInput };
 const subscribe = () => () => {};
-class RequestError extends Error {
-  constructor(message: string, readonly status: number) { super(message); }
-}
-async function request<T>(path = "", command?: object): Promise<T> {
-  const response = await fetch(`/admin/brain/records${path}`, {
-    cache: "no-store",
-    ...(command ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(command) } : {}),
-  });
-  if ([401, 403, 404].includes(response.status)) throw new RequestError("접근 권한이나 기록을 확인할 수 없습니다. 화면을 다시 열어 주세요.", response.status);
-  const result = await response.json();
-  if (!response.ok) throw new RequestError(messages[result.error] ?? "요청을 처리하지 못했습니다. 입력한 내용은 이 화면에 남아 있습니다.", response.status);
-  return result as T;
-}
-
-export function BrainCapture({ initialNotes, initialNote, reviewQueue, catalog, publicOrigin }: { initialNotes: BrainNoteSummary[]; initialNote: BrainOwnerNote | null; reviewQueue: ReactNode; catalog: BrainGraph; publicOrigin: string }) {
+export function BrainCapture({ initialNotes, initialNote, reviewQueue, catalog, publicOrigin }: { initialNotes: BrainNotesPage; initialNote: BrainOwnerNote | null; reviewQueue: ReactNode; catalog: BrainGraph; publicOrigin: string }) {
   const router = useRouter();
   const hydrated = useSyncExternalStore(subscribe, () => true, () => false);
   const [reviewMemo, setReviewMemo] = useState("");
-  const [notes, setNotes] = useState(initialNotes);
+  const [cursors, go] = useState<string[]>([]);
+  const [remembered, remember] = useState<{id: string; title: string}[]>([]);
   const [note, setNote] = useState<BrainOwnerNote | null>(initialNote);
   const [draft, setDraft] = useState<BrainDraft>(initialNote?.draft ?? { ...emptyDraft });
   const [tagText, setTagText] = useState(initialNote?.draft.tags.join(", ") ?? "");
@@ -62,10 +37,16 @@ export function BrainCapture({ initialNotes, initialNote, reviewQueue, catalog, 
   const [order, setOrder] = useState<BrainOrder>("recent");
   const [suggestions, setSuggestions] = useState<BrainSuggestions | null>(null);
   const currentTags = tagText.split(",").map(tag => tag.trim()).filter(Boolean);
-  const targets = [...catalog.nodes, ...notes].filter(item => item.id !== note?.id);
-  const visibleNotes = sortBrainNodes(notes.map(item => ({ ...item, recordedAt: item.createdAt })), order).filter(item =>
-    `${item.title} ${item.tags.join(" ")}`.normalize("NFKC").toLowerCase().includes(query.normalize("NFKC").trim().toLowerCase()));
-  const laterReflections = notes.filter(item => item.links?.some(link => link.target === note?.id && link.relation === "revises"));
+  const params = new URLSearchParams();
+  if (query.trim()) params.set("q", query.trim());
+  if (order !== "recent") params.set("order", order);
+  if (cursors.length) params.set("after", cursors.at(-1)!);
+  const path = params.size ? "?" + params : null;
+  const reading = useOwnerRead<BrainNotesPage>(path, initialNotes);
+  const list = path ? reading.data : initialNotes;
+  const notes = list?.notes ?? [];
+  const targets = [...new Map([...catalog.nodes, ...remembered, ...(note?.linked ?? []), ...notes]
+    .filter(item => item.id !== note?.id).map(item => [item.id, item])).values()];
   const sourceErrors = (draft.sources ?? []).map((source, index) => {
     if (!source.label.trim()) return "출처 제목을 적어 주세요.";
     if (draft.sources!.some((item, i) => i !== index && item.label.trim() === source.label.trim())) return "같은 출처 제목이 있습니다. 구분해서 적어 주세요.";
@@ -96,19 +77,30 @@ export function BrainCapture({ initialNotes, initialNote, reviewQueue, catalog, 
   function changeTags(value: string) {
     setTagText(value); setDirty(true); setConfirmed(false); setMessage(""); setError(""); setSuggestions(null);
   }
+  function changeLinks(links: BrainLink[], candidate?: {id: string; title: string}) {
+    const selected = new Set(links.map(link => link.target));
+    remember([...targets, ...(candidate ? [candidate] : [])].filter(item => selected.has(item.id)).map(({ id, title }) => ({ id, title })));
+    change("links", links);
+  }
+  async function findSuggestions() {
+    setBusy(true); setError("");
+    try {
+      setSuggestions(await request<BrainSuggestions>("", { action: "suggest", id: note?.id,
+        draft: { title: draft.title, publicTitle: draft.publicTitle, topic: draft.topic, tags: currentTags, links: (draft.links ?? []).map(({ target }) => ({ target })) } }));
+    } catch { setError("후보를 불러오지 못했습니다. 다시 시도해 주세요."); }
+    finally { setBusy(false); }
+  }
   async function load(id: string) {
-    const [current, list] = await Promise.all([
-      request<{ note: BrainOwnerNote }>(`?id=${encodeURIComponent(id)}`), request<{ notes: BrainNoteSummary[] }>(),
-    ]);
+    const current = await request<{ note: BrainOwnerNote }>(`?id=${encodeURIComponent(id)}`);
     setNote(current.note); setDraft(current.note.draft); setTagText(current.note.draft.tags.join(", "));
-    setNotes(list.notes); setDirty(false); setConfirmed(false); setSuggestions(null); setReviewMemo("");
+    remember([]); setDirty(false); setConfirmed(false); setSuggestions(null); setReviewMemo("");
   }
   async function open(id?: string, previous?: BrainNoteSummary) {
     if ((dirty || reviewMemo) && !window.confirm("저장하지 않은 내용을 닫을까요?")) return;
     setBusy(true); setError(""); setMessage(""); setSuggestions(null);
     try {
       if (id) await load(id);
-      else { setNote(null); setDraft({ ...emptyDraft, ...(previous ? { topic: previous.topic, links: [{ target: previous.id, relation: "revises", reason: "" }] } : {}) }); setTagText(""); setDirty(Boolean(previous)); setConfirmed(false); setReviewMemo(""); }
+      else { remember(previous ? [previous] : []); setNote(null); setDraft({ ...emptyDraft, ...(previous ? { topic: previous.topic, links: [{ target: previous.id, relation: "revises", reason: "" }] } : {}) }); setTagText(""); setDirty(Boolean(previous)); setConfirmed(false); setReviewMemo(""); }
     } catch (cause) { setError(cause instanceof Error ? cause.message : "기록을 열지 못했습니다."); }
     finally { setBusy(false); }
   }
@@ -158,40 +150,41 @@ export function BrainCapture({ initialNotes, initialNote, reviewQueue, catalog, 
     <p className="capture-help">여기서는 직접 저장한 기록을 관리합니다. 기본 카탈로그의 기록 {catalog.nodes.length}개와 연결 {catalog.edges.length}개는 코드로 관리합니다.</p>
     {reviewQueue}
     <div className="capture-layout">
-      <aside className="capture-sidebar" aria-label="내 기록"><button type="button" className="capture-primary" disabled={locked} onClick={() => open()}>새 기록 쓰기</button><h2>저장한 기록 <small>{notes.length}</small></h2>
-        <label htmlFor="capture-search">내 기록 검색</label><input id="capture-search" type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="제목이나 태그" />
-        <label htmlFor="capture-order">내 기록 정렬</label><select id="capture-order" value={order} onChange={event => setOrder(event.target.value as BrainOrder)}><option value="recent">최근에 쓴 기록부터</option><option value="recorded">처음 쓴 기록부터</option><option value="event">사건 날짜순 · 모르면 맨 뒤</option></select>
-        {!notes.length && <p>첫 기록을 남겨 보세요.</p>}
-        {notes.length > 0 && !visibleNotes.length && <p>찾는 기록이 없습니다.</p>}
-        <ul>{visibleNotes.map(item => <li key={item.id}><button type="button" disabled={locked} aria-current={note?.id === item.id ? "true" : undefined} onClick={() => open(item.id)}><strong>{item.title}</strong><small>{item.publishedRevision ? "공개 사본 있음" : "비공개"} · v{item.revision}</small><small>정리일 {new Date(item.createdAt).toLocaleDateString("ko-KR", { timeZone: "Asia/Seoul" })}{item.occurredOn ? ` · 사건 ${item.occurredOn}` : ""}</small></button></li>)}</ul>
+      <aside className="capture-sidebar" aria-label="내 기록"><button type="button" className="capture-primary" disabled={locked} onClick={() => open()}>새 기록 쓰기</button><h2>저장한 기록 <small>{list ? `이 페이지 ${notes.length}개` : ""}</small></h2>
+        <label htmlFor="capture-search">내 기록 검색</label><input id="capture-search" type="search" value={query} maxLength={500} onChange={event => { setQuery(event.target.value); go([]); }} placeholder="제목이나 태그" />
+        <label htmlFor="capture-order">내 기록 정렬</label><select id="capture-order" value={order} onChange={event => { setOrder(event.target.value as BrainOrder); go([]); }}><option value="recent">최근에 쓴 기록부터</option><option value="recorded">처음 쓴 기록부터</option><option value="event">사건 날짜순 · 모르면 맨 뒤</option></select>
+        {!list && <ReadStatus {...reading} />}
+        {list && !notes.length && <p>{query.trim() || cursors.length ? "찾는 기록이 없습니다." : "첫 기록을 남겨 보세요."}</p>}
+        <ul>{notes.map(item => <li key={item.id}><button type="button" disabled={locked} aria-current={note?.id === item.id ? "true" : undefined} onClick={() => open(item.id)}><strong>{item.title}</strong><small>{item.publishedRevision ? "공개 사본 있음" : "비공개"} · v{item.revision}</small><small>정리일 {new Date(item.createdAt).toLocaleDateString("ko-KR", { timeZone: "Asia/Seoul" })}{item.occurredOn ? ` · 사건 ${item.occurredOn}` : ""}</small></button></li>)}</ul>
+        <PageNav cursors={cursors} next={list?.nextCursor} go={go} />
       </aside>
       <section className="capture-editor" aria-label="기록 작성">
         <div className="capture-state"><span>{note ? `저장된 버전 v${note.revision}` : "새 기록"}</span><span>{dirty ? "저장하지 않은 내용 있음" : ""}</span>{note?.publishedRevision && <a href={`${publicOrigin}/brain/${note.id}`} target="_blank" rel="noreferrer">공개 중인 버전 v{note.publishedRevision} ↗</a>}</div>
         {note && <div className="capture-actions"><button type="button" disabled={locked} onClick={() => open(undefined, note)}>회고 이어 쓰기</button></div>}
-        {laterReflections.length > 0 && <section aria-label="이후 회고"><h2>이후 회고</h2>{laterReflections.map(item => <button key={item.id} type="button" disabled={locked} onClick={() => open(item.id)}>{item.title}</button>)}</section>}
+        {note && <LaterReflections key={note.id + ":" + note.commandRevision} id={note.id} open={open} locked={locked} />}
         <form onSubmit={event => act("save", event)}>
           <fieldset disabled={locked}>
             <legend>비공개 원문</legend><p className="capture-help">이 내용은 나만 볼 수 있습니다. 수정해도 이전 원문은 이력에 남습니다.</p>
             <label htmlFor="capture-title">내 기록 제목</label><input id="capture-title" required maxLength={160} value={draft.title} onChange={event => change("title", event.target.value)} />
             <label htmlFor="capture-original">그때의 기록</label><textarea id="capture-original" required maxLength={50000} rows={9} value={draft.originalText} onChange={event => change("originalText", event.target.value)} placeholder="어떤 일이 있었고, 무엇을 고민했는지 적어 보세요." />
             <label htmlFor="capture-event">사건 날짜</label><input id="capture-event" type="date" value={draft.occurredOn ?? ""} onChange={event => change("occurredOn", event.target.value)} /><p className="capture-help">정확히 모르면 비워 두세요. 정리일은 처음 저장한 시점으로 남습니다.</p>
-            <section className="capture-links" aria-label="기록 연결"><h2>이어지는 기록</h2><p className="capture-help">양쪽 기록을 공개하면 연결 종류와 이유도 함께 공개됩니다. 회고는 새 기록에서 이어 쓰세요.</p>
+            <section className="capture-links" aria-label="기록 연결"><h2>이어지는 기록</h2><p className="capture-help">양쪽 기록을 공개하면 연결 종류와 이유도 함께 공개됩니다. 다른 연결 대상은 ‘내 기록 검색’이나 목록의 다음 페이지에서 찾을 수 있습니다.</p>
               {(draft.links ?? []).map((link, index) => <div className="capture-link" key={index}>
-                <label htmlFor={`capture-target-${index}`}>연결 {index + 1} 대상</label><select id={`capture-target-${index}`} required value={link.target} onChange={event => change("links", draft.links!.map((item, i) => i === index ? { ...item, target: event.target.value } : item))}><option value="">기록을 골라 주세요</option>{targets.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}</select>
+                <label htmlFor={`capture-target-${index}`}>연결 {index + 1} 대상</label><select id={`capture-target-${index}`} required value={link.target} onChange={event => changeLinks(draft.links!.map((item, i) => i === index ? { ...item, target: event.target.value } : item))}><option value="">기록을 골라 주세요</option>{targets.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}</select>
                 <label htmlFor={`capture-relation-${index}`}>연결 {index + 1} 종류</label><select id={`capture-relation-${index}`} value={link.relation} onChange={event => change("links", draft.links!.map((item, i) => i === index ? { ...item, relation: event.target.value as BrainRelation } : item))}>{Object.entries(brainRelationLabels).map(([value,label]) => <option key={value} value={value}>{label}</option>)}</select>
                 <label htmlFor={`capture-reason-${index}`}>연결 {index + 1} 이유</label><input id={`capture-reason-${index}`} required maxLength={300} value={link.reason} onChange={event => change("links", draft.links!.map((item, i) => i === index ? { ...item, reason: event.target.value } : item))} />
-                <div className="capture-actions">{notes.some(item => item.id === link.target) && <button type="button" onClick={() => open(link.target)}>연결한 내 기록 읽기</button>}<button type="button" onClick={() => change("links", draft.links!.filter((_, i) => i !== index))}>연결 {index + 1} 빼기</button></div>
+                <div className="capture-actions">{link.target.startsWith("note-") && <button type="button" onClick={() => open(link.target)}>연결한 내 기록 읽기</button>}<button type="button" onClick={() => changeLinks(draft.links!.filter((_, i) => i !== index))}>연결 {index + 1} 빼기</button></div>
               </div>)}
               <button type="button" disabled={(draft.links?.length ?? 0) >= 12} onClick={() => change("links", [...(draft.links ?? []), { target: "", relation: "extends", reason: "" }])}>연결 추가</button>
             </section>
             <section className="capture-suggestions" aria-label="연결 도우미"><h2>함께 다시 볼 기록</h2><p className="capture-help">제목·태그·주제가 비슷한 기록을 찾아봅니다. 후보를 골라도 바로 저장되거나 공개되지는 않습니다.</p>
-              <button type="button" onClick={() => setSuggestions(suggestBrainLinks({ ...draft, tags: currentTags }, targets, note?.id))}>후보 찾아보기</button>
+              <button type="button" onClick={findSuggestions}>후보 찾아보기</button>
               {suggestions && <>
                 {!suggestions.links.length && !suggestions.tags.length && <p role="status" className="capture-help">새로 제안할 후보가 없습니다. 제목이나 태그를 더 적어 보세요.</p>}
                 {suggestions.links.map(item => <section key={item.id} className="capture-candidate" aria-label={`연결 후보 ${item.title}`}>
                   <h3>{item.title}</h3>{item.duplicate && <strong>중복일 수 있어요</strong>}<ul>{item.reasons.map(reason => <li key={reason}>{reason}</li>)}</ul>
                   <div className="capture-actions"><button type="button" disabled={(draft.links?.length ?? 0) >= 12} onClick={() => {
-                    change("links", [...(draft.links ?? []), { target: item.id, relation: "extends", reason: "" }]);
+                    changeLinks([...(draft.links ?? []), { target: item.id, relation: "extends", reason: "" }], item);
                     setMessage("초안에 연결을 추가했습니다. 연결 이유를 적고 저장해 주세요.");
                   }}>초안에 연결 추가</button><button type="button" onClick={() => setSuggestions({ ...suggestions, links: suggestions.links.filter(candidate => candidate.id !== item.id) })}>이번에는 건너뛰기</button></div>
                 </section>)}
@@ -271,7 +264,7 @@ export function BrainCapture({ initialNotes, initialNote, reviewQueue, catalog, 
         <p role="status" className="capture-message">{message}</p>{error && <p role="alert" className="capture-error">{error}</p>}
         {pendingCommand && !busy && <div className="capture-actions"><p className="capture-help">이미 처리됐을 수 있어요. 중복 저장을 막기 위해 같은 요청의 결과를 먼저 확인합니다. 화면을 닫기 전까지 이 요청을 유지합니다.</p><button type="button" onClick={() => execute(pendingCommand)}>같은 요청 다시 확인</button></div>}
         {note && <details className="capture-history"><summary>저장·공개·검토 이력 · 최근 {note.actions.length}개</summary><p className="capture-help">변경 이력 기능 도입 후 완료된 요청만 표시합니다. 원문 수정 이력은 아래에서 볼 수 있습니다.</p><ul>{note.actions.map(action => <li key={action.commandRevision}>{new Date(action.createdAt).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" })} · {{ save: "비공개 저장", publish: "사본 공개", unpublish: "공개 해제", review: "수동 재검토" }[action.action]} · v{action.revision}</li>)}</ul></details>}
-        {note && <details className="capture-history"><summary>수정 이력 · {note.history.length}개</summary><p className="capture-help">이전에 저장한 원문입니다. 여기서 과거 기록을 덮어쓰지 않습니다.</p>{note.history.map(version => <details key={version.revision}><summary>v{version.revision} · {new Date(version.createdAt).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" })}</summary><h3>{version.draft.title}</h3><pre>{version.draft.originalText}</pre></details>)}</details>}
+        {note && <OwnerHistory key={note.id + ":" + note.revision} id={note.id} revision={note.revision} />}
       </section>
     </div>
   </div>;

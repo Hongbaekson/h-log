@@ -152,7 +152,9 @@ ADR-022에 따라 `/admin/brain`의 `BrainCapture`는 비공개 원문, 따로 �
 
 `004_brain_capture.sql`은 `brain_notes`의 현재/공개 버전 포인터와 공개 사본, `brain_note_versions`의 비공개 원문·공개 초안 이력을 만든다. `brain-postgres-repository.ts`는 transaction과 row lock, 예상 revision 검사로 동시 수정 유실을 막는다. 버전은 추가만 가능하고 DB trigger가 과거 버전의 수정/삭제를 거부한다. 저장은 공개 사본을 바꾸지 않는다. 명시적으로 공개할 때만 `brain-capture.ts`가 공개 필드를 골라 privacy scanner를 통과시켜 저장하며, 공개 SQL은 이 사본만 조회한다. 읽을 때도 공개 DTO 선택과 privacy 검사를 거친다. 공개 해제는 사본과 공개 포인터를 비우고 원문·이력은 남긴다.
 
-Foundation Step 5의 `brain-suggestions.ts`는 인증된 화면에 이미 전달한 제목·태그·주제만 비교한다. 원문을 읽거나 외부 서비스를 호출하지 않는 순수 함수이며 후보와 이유만 반환한다. `BrainCapture`는 직접 고른 연결/태그를 편집 중인 초안에 넣고, 연결 이유는 작성자가 채우게 한다. 후보 조회·선택에는 HTTP write가 없으며 기존 저장/공개 확인 절차를 그대로 사용한다. 입력을 바꾸면 후보를 지워 오래된 결과의 적용을 막는다.
+소유자 상세는 현재 버전의 초안과 최근 감사·재검토 내역을 반환한다. 목록은 제목·태그 검색과 날짜 정렬을 적용하고 마지막 행의 정렬값과 ID로 이어 읽는다. 수정 이력은 기록별 revision 역순으로 20개씩 반환한다. 원문은 선택한 기록 ID와 revision으로 조회한다. JavaScript를 끈 경우에도 서버 링크로 이력과 선택한 원문을 열 수 있다.
+
+연결 후보를 요청하면 서버가 카탈로그와 DB 기록의 제목·태그·주제를 100개씩 비교해 상위 5개를 유지한다. `brain-suggestions.ts`가 기존 순위와 태그 추천 규칙을 적용한다. 원문을 읽거나 외부 서비스를 호출하지 않는 순수 함수이며 후보와 이유만 반환한다. `BrainCapture`는 직접 고른 연결/태그를 편집 중인 초안에 넣고, 연결 이유는 작성자가 채우게 한다. 후보 조회·선택은 DB에 기록하지 않으며 기존 저장/공개 확인 절차를 그대로 사용한다. 입력을 바꾸면 후보를 지워 오래된 결과의 적용을 막는다.
 
 서버 설정과 로컬 실행은 [Second Brain 계획](SECOND_BRAIN_PLAN.md#로컬-작성-화면-실행)을 따른다. Foundation Steps 0–5와 Memory Interface Steps 0–1을 완료했고 migration/DB/HTTP와 1440/390/320px 작성·회고·후보 흐름을 격리 환경에서 검증했다. 기존 `/brain` 그래프 UI와 28개/42개 카탈로그는 유지한다. 운영 DB 적용과 관리자 경로 개방은 OCI 보류에 포함한다.
 
@@ -573,7 +575,7 @@ F2는 기존 read path의 불필요 계산을 먼저 줄이고 F3는 재생성 �
 
 2026-11-12 `lib/brain-review.ts`가 메모/필터 검증과 버전별 상태를 정의한다. migration 013의 `brain_note_reviews`는 불변 버전 FK·명령 UUID·서버 시각을 가지며 UPDATE/DELETE를 막는다. `brain-postgres-repository.ts`는 기존 명령 transaction 안에서 이력과 감사·command revision을 기록한다. 기존 `records?view=review`는 read-only repeatable-read·3초 timeout·서버 필터·id cursor로 최대 20개를 반환한다. 과거 확인은 현재 새 버전의 확인 완료가 되지 않는다.
 
-`BrainReviewQueue.tsx`는 서버 GET 필터·native 링크를 제공하고 `BrainCapture.tsx`는 현재 기록의 확인/메모·최근 20개 이력을 기존 편집기에 더한다. 새 명령 뒤 router.refresh로 서버 목록을 갱신하며 기존 pending command·재시도 잠금을 재사용한다. JS OFF에는 목록과 기록 조회만 가능하다. 확인 명령은 current_revision·updated_at·public_node·published_revision을 바꾸지 않는다. 공개 renderer/DTO와 기본 카탈로그는 그대로다. 기존 전체 목록·원문 history는 F6 대상이다. [검수 결과](BRAIN_MANUAL_REVIEW_REVIEW.md).
+`BrainReviewQueue.tsx`는 서버 GET 필터·native 링크를 제공하고 `BrainCapture.tsx`는 현재 기록의 확인/메모·최근 20개 이력을 기존 편집기에 더한다. 새 명령 뒤 router.refresh로 서버 목록을 갱신하며 기존 pending command·재시도 잠금을 재사용한다. JS OFF에는 목록과 기록 조회만 가능하다. 확인 명령은 current_revision·updated_at·public_node·published_revision을 바꾸지 않는다. 공개 renderer/DTO와 기본 카탈로그는 그대로다. 관리자 목록·원문 이력의 페이지 조회는 [F6 Step 0](../../../phases/owner-asset-performance/step0.md)에 기록했다. [검수 결과](BRAIN_MANUAL_REVIEW_REVIEW.md).
 
 ## 로컬 성능 측정 도구 — F1 Step 0
 

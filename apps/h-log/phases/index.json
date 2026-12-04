@@ -296,7 +296,7 @@
     {
       "dir": "owner-asset-performance",
       "status": "pending",
-      "summary": "2026-11-06: F6 plan registered with 4 pending steps for 관리자 이력과 이미지 처리. Execution starts from its documented prerequisites in PERFORMANCE_REBUILD_PLAN.md. Original data, selected public versions, privacy and measured recovery are acceptance criteria."
+      "summary": "2026-12-04 F6 Step 0 완료. 관리자 목록과 이력을 페이지로 나누고 선택한 원문만 조회한다. F 트랙은 16개 완료·6개 대기다. 다음은 F6 Step 1 긴 글 입력과 미리보기 계산 분리다."
     },
     {
       "dir": "performance-observation-rehearsal",

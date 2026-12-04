@@ -5,7 +5,8 @@
     {
       "step": 0,
       "name": "paged-owner-history",
-      "status": "pending"
+      "status": "completed",
+      "summary": "2026-12-04 관리자 목록과 수정 이력을 20개씩 조회한다. 긴 원문 240개로 기본 응답 크기를 비교하고 페이지 탐색, 저장 재시도와 공개 버전 보존을 검증했다."
     },
     {
       "step": 1,

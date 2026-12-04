@@ -13,6 +13,7 @@ export async function verifyBrainEditor(browser, { adminOrigin, publicOrigin, ow
     context.setDefaultTimeout(10000);
     page.on("pageerror", error => errors.push(error.message));
     await context.route("**/*", route => [adminOrigin, publicOrigin].includes(new URL(route.request().url()).origin) ? route.continue() : route.abort());
+    let savedId;
     try {
       const marker = randomUUID().slice(0, 8), title = `UI_PRIVATE_${marker}`;
       await page.goto(`${adminOrigin}/admin/brain`);
@@ -34,7 +35,7 @@ export async function verifyBrainEditor(browser, { adminOrigin, publicOrigin, ow
       assert((await preview.innerText()).includes(`어디서 재개할까? ${marker}`));
       assert(!(await preview.innerText()).includes(title));
       await page.getByLabel("출처 1 주소", { exact: true }).fill("/admin/brain");
-      await page.getByText("공개 HTTPS 주소나 /resume, /portfolio/항목 주소를 적어 주세요.", { exact: true }).waitFor();
+      await page.getByText("공개 HTTPS 주소나 /resume, /portfolio/항목, /blog/글 주소를 적어 주세요.", { exact: true }).waitFor();
       await page.getByRole("button", { name: "비공개로 저장", exact: true }).click();
       await page.locator(".capture-error[role=alert]").waitFor();
       assert.equal(await page.getByLabel("질문 1", { exact: true }).inputValue(), question);
@@ -94,6 +95,7 @@ export async function verifyBrainEditor(browser, { adminOrigin, publicOrigin, ow
       const api = `${adminOrigin}/admin/brain/records`;
       const notes = (await (await page.request.get(api)).json()).notes;
       const id = notes.find(item => item.title === title).id;
+      savedId = id;
       const owner = async () => (await (await page.request.get(`${api}?id=${id}`)).json()).note;
       const saved = await owner();
       assert.equal(saved.revision, 1); assert.equal(saved.actions.length, 1);
@@ -116,7 +118,7 @@ export async function verifyBrainEditor(browser, { adminOrigin, publicOrigin, ow
       await visitor.goto(`${publicOrigin}/brain?view=list`);
       await visitor.locator(`.mem-catalog a[href='/brain/${id}']`).click();
       const reader = visitor.getByRole("dialog", { name: "기록 읽기" });
-      await reader.waitFor();
+      await reader.getByRole("article", { name: "선택한 기록" }).waitFor();
       assert((await reader.innerText()).includes(`출처 ${marker}`));
       assert((await reader.innerText()).includes(`어디서 재개할까? ${marker}`));
       await visitor.screenshot({ path: join(output, `reader-${mode}-${width}.png`) });
@@ -140,7 +142,14 @@ export async function verifyBrainEditor(browser, { adminOrigin, publicOrigin, ow
       await page.getByRole("button", { name: "공개 해제", exact: true }).click();
       await page.getByRole("status").filter({ hasText: "공개를 해제했습니다." }).waitFor();
       assert.equal((await visitor.reload()).status(), 404);
-      assert.equal((await owner()).history.length, 3);
+      const history = page.locator("details.capture-history").filter({ has: page.locator("summary", { hasText: "수정 이력 ·" }) });
+      assert.equal(await history.locator("pre").count(), 0);
+      await history.locator("summary").click();
+      await history.getByRole("button", { name: /^v1 ·/ }).click();
+      await history.getByText(saved.draft.originalText, { exact: true }).waitFor();
+      assert.equal(await history.getByRole("button", { name: /^v\d+ ·/ }).count(), 3);
+      await history.locator("summary").click();
+      await history.locator("pre").waitFor({ state: "detached" });
       const legacy = { ...saved.draft, title: `LEGACY_${marker}` }; delete legacy.sources; delete legacy.questions;
       const legacyResponse = await page.request.post(api, { headers: { origin: adminOrigin }, data: { action: "save", revision: 0, commandId: randomUUID(), commandRevision: 0, draft: legacy } });
       assert.equal(legacyResponse.status(), 200);
@@ -166,6 +175,11 @@ export async function verifyBrainEditor(browser, { adminOrigin, publicOrigin, ow
       await guidance.waitFor();
       assert((await guidance.textContent()).includes("기록 작성과 저장에는 JavaScript가 필요합니다."));
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      await page.goto(`${adminOrigin}/admin/brain?note=${savedId}`);
+      await page.getByText("수정 이력 · 3개", { exact: true }).click();
+      await page.getByRole("link", { name: "수정 이력 열기" }).click();
+      await page.getByRole("link", { name: /^v1 ·/ }).click();
+      assert.match(await page.locator("pre").innerText(), /^PRIVATE_ORIGINAL_/);
       samples.push({ width, mode, javaScriptEnabled: false, guidance: true });
     } finally { await noJs.close(); }
   }
